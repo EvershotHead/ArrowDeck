@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:svgc="clr-namespace:SharpVectors.Converters;assembly=SharpVectors.Converters.Wpf"
              mc:Ignorable="d"
              x:Name="Root"
              d:DesignWidth="24" d:DesignHeight="24">
@@ -12,9 +13,14 @@
             BorderThickness="1"
             CornerRadius="2"
             SnapsToDevicePixels="True">
-        <Viewbox x:Name="ArrowViewbox">
-            <Path x:Name="ArrowPath"
-                  Stretch="Uniform" />
-        </Viewbox>
+        <Grid>
+            <Viewbox x:Name="ArrowViewbox">
+                <Path x:Name="ArrowPath" Stretch="Uniform" />
+            </Viewbox>
+            <svgc:SvgViewbox x:Name="SvgArrowViewbox"
+                             Margin="{Binding InnerPadding, ElementName=Root}"
+                             Stretch="Uniform"
+                             Visibility="Collapsed" />
+        </Grid>
     </Border>
 </UserControl>

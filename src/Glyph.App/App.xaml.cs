@@ -23,6 +23,7 @@ public partial class App : System.Windows.Application
     private EventWaitHandle? _showSettingsEvent;
     private CancellationTokenSource? _singleInstanceCts;
     private ArrowDeckHost? _host;
+    private ArrowDeck.UI.Hud.StratagemHudWindow? _hudWindow;
     private TrayIconService? _tray;
     private DiagnosticBridge? _diagnostics;
     private bool _exiting;
@@ -132,9 +133,20 @@ public partial class App : System.Windows.Application
         };
         _tray.Start();
 
+        ArrowDeck.UI.Common.ArrowDeckArrowSource.Initialize(AppPaths.CustomArrowsDirectory);
+
+        _hudWindow = new ArrowDeck.UI.Hud.StratagemHudWindow();
+        _hudWindow.ApplySettings(settings);
+        _hudWindow.RefreshApplications(Repository.GetApplications());
+        HudWindowForDiagnostics = _hudWindow;
+
         _host = new ArrowDeckHost(Repository);
         _host.ListeningStateChanged += (_, _) => UpdateTrayState();
         _host.StateChanged += (_, _) => UpdateTrayState();
+        _host.EffectsReceived += (_, e) =>
+        {
+            _hudWindow?.HandleInputEffects(e.Effects, e.CurrentBuffer, e.State, e.Candidates);
+        };
         _host.Start();
 
         Repository.Changed += (_, _) =>
@@ -143,6 +155,7 @@ public partial class App : System.Windows.Application
             {
                 if (_exiting) return;
                 var s = Repository.GetSettings();
+                _hudWindow?.RefreshApplications(Repository.GetApplications());
                 ApplyRuntimeSettings(s);
             });
         };
@@ -187,9 +200,11 @@ public partial class App : System.Windows.Application
     public void ApplyRuntimeSettings(ArrowDeckSettings settings)
     {
         Localizer.Instance.SetLanguage(settings.Language);
+        ArrowDeck.UI.Common.ArrowDeckArrowSource.Initialize(AppPaths.CustomArrowsDirectory);
         _host?.ApplySettings(settings);
+        _hudWindow?.ApplySettings(settings);
+        _hudWindow?.RefreshApplications(Repository.GetApplications());
         UpdateTrayState();
-        // M3 HUD subscribes to settings via ApplySettings as well.
     }
 
     private void UpdateTrayState()
@@ -272,6 +287,8 @@ public partial class App : System.Windows.Application
             _showSettingsEvent = null;
         }
         catch { }
+
+        try { _hudWindow?.Close(); } catch { }
 
         try
         {

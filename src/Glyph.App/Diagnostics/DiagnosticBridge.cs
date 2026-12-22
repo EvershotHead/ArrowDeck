@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 using ArrowDeck.Core;
+using ArrowDeck.Core.Applications;
 using ArrowDeck.Localization;
 using Glyph.App;
 using Glyph.Core.Logging;
@@ -159,6 +160,9 @@ public sealed class DiagnosticBridge : IDisposable
             outBufferSize: 8192);
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
     private static string ErrorJson(string message) =>
         JsonSerializer.Serialize(new { ok = false, error = message }, JsonOptions);
 
@@ -197,7 +201,20 @@ public sealed class DiagnosticBridge : IDisposable
                     configPath = app.Repository.ConfigPath,
                     configDirectory = app.Repository.ConfigDirectory,
                     settings = app.Repository.GetSettings(),
-                    applications = app.Repository.GetApplications()
+                    applications = app.Repository.GetApplications(),
+                    hudWindowInitialized = app.HudWindowForDiagnostics is not null,
+                    hudWindowVisible = app.HudWindowForDiagnostics?.IsVisible ?? false,
+                    hudLeft = app.HudWindowForDiagnostics?.Left ?? 0,
+                    hudTop = app.HudWindowForDiagnostics?.Top ?? 0,
+                    hudWidth = app.HudWindowForDiagnostics?.ActualWidth ?? 0,
+                    hudHeight = app.HudWindowForDiagnostics?.ActualHeight ?? 0,
+                    hudStatusText = app.HudWindowForDiagnostics is ArrowDeck.UI.Hud.StratagemHudWindow sw ? sw.StatusTextForDiagnostics : null,
+                    hudStatusKind = app.HudWindowForDiagnostics is ArrowDeck.UI.Hud.StratagemHudWindow sw2 ? sw2.StatusKindForDiagnostics.ToString() : null,
+                    hudUsingLocalArrows = app.HudWindowForDiagnostics is ArrowDeck.UI.Hud.StratagemHudWindow sw3 && sw3.IsUsingLocalArrows,
+                    hudExStyle = app.HudWindowForDiagnostics is ArrowDeck.UI.Hud.StratagemHudWindow sw4 ? sw4.ExStyleForDiagnostics : 0L,
+                    hudRowCount = app.HudWindowForDiagnostics is ArrowDeck.UI.Hud.StratagemHudWindow sw5 ? sw5.RowCountForDiagnostics : 0,
+                    foregroundWindowHandle = GetForegroundWindow().ToInt64(),
+                    arrowDeckProcessId = Environment.ProcessId
                 }).Task.ConfigureAwait(false);
                 return OkJson(snapshot);
             }
@@ -236,6 +253,16 @@ public sealed class DiagnosticBridge : IDisposable
                     buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
                     effects = app.Host?.LastEffectNames ?? Array.Empty<string>()
                 });
+            }
+
+            case "saveSettings":
+            {
+                var app = _appAccessor();
+                var settingsEl = root.GetProperty("settings");
+                var settings = JsonSerializer.Deserialize<ArrowDeckSettings>(settingsEl.GetRawText(), ApplicationRepository.SerializerOptions);
+                if (settings is null) return ErrorJson("Invalid settings payload");
+                var ok = await app.Dispatcher.InvokeAsync(() => app.Repository.SaveSettings(settings)).Task.ConfigureAwait(false);
+                return ok ? OkJson(new { saved = true }) : ErrorJson("Repository rejected settings");
             }
 
             case "openSettings":
@@ -280,6 +307,10 @@ public sealed class DiagnosticBridge : IDisposable
         {
             target = app.HudWindowForDiagnostics;
             if (target is null) throw new InvalidOperationException("HUD window not initialized yet");
+            if (target is ArrowDeck.UI.Hud.StratagemHudWindow huds)
+            {
+                huds.RefreshVisibility();
+            }
         }
         else
         {
@@ -296,6 +327,7 @@ public sealed class DiagnosticBridge : IDisposable
         }
 
         if (!target.IsVisible) target.Show();
+        if (target is ArrowDeck.UI.Hud.StratagemHudWindow hudw) hudw.PositionHud();
         target.UpdateLayout();
 
         var dpiScaleX = VisualTreeHelper.GetDpi(target).DpiScaleX;
@@ -303,11 +335,22 @@ public sealed class DiagnosticBridge : IDisposable
         var pixelWidth = Math.Max(1, (int)Math.Ceiling(target.ActualWidth * dpiScaleX));
         var pixelHeight = Math.Max(1, (int)Math.Ceiling(target.ActualHeight * dpiScaleY));
 
-        var bmp = new RenderTargetBitmap(pixelWidth, pixelHeight, 96 * dpiScaleX, 96 * dpiScaleY, PixelFormats.Pbgra32);
-        bmp.Render(target);
+        var rawBmp = new RenderTargetBitmap(pixelWidth, pixelHeight, 96 * dpiScaleX, 96 * dpiScaleY, PixelFormats.Pbgra32);
+        rawBmp.Render(target);
+
+        // Composite over an opaque dark backing color for documentation PNG previews (the HUD itself
+        // renders with translucent panel over the user's real desktop).
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1D, 0x24, 0x2D)), null, new Rect(0, 0, target.ActualWidth, target.ActualHeight));
+            dc.DrawImage(rawBmp, new Rect(0, 0, target.ActualWidth, target.ActualHeight));
+        }
+        var finalBmp = new RenderTargetBitmap(pixelWidth, pixelHeight, 96 * dpiScaleX, 96 * dpiScaleY, PixelFormats.Pbgra32);
+        finalBmp.Render(visual);
 
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        encoder.Frames.Add(BitmapFrame.Create(finalBmp));
         using (var fs = File.Open(path, FileMode.Create, FileAccess.Write))
         {
             encoder.Save(fs);
