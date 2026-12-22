@@ -23,6 +23,13 @@
             <Setter Property="Margin" Value="0,6,16,6" />
             <Setter Property="Foreground" Value="#FFD6DEE8" />
         </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#FF1C2430" />
+            <Setter Property="Foreground" Value="#FFF0F4F8" />
+            <Setter Property="BorderBrush" Value="#FF465363" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CaretBrush" Value="#FFFFFFFF" />
+        </Style>
         <Style x:Key="HintTextStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -61,25 +68,37 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding [AppColName], Source={StaticResource Loc}}" Foreground="#FF8FA2B8" FontSize="12" Margin="12,0,24,0" />
-                                <TextBlock Text="{Binding [AppColSequence], Source={StaticResource Loc}}" Foreground="#FF8FA2B8" FontSize="12" Margin="0,0,24,0" />
-                            </StackPanel>
-                            <WrapPanel Grid.Column="1" HorizontalAlignment="Right">
+                        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                            <WrapPanel Margin="0,0,0,6">
+                                <ui:Button x:Name="AddExeButton" Margin="0,0,8,4" Padding="12,6" Appearance="Primary" Content="{Binding [AddExeButton], Source={StaticResource Loc}}" Click="AddExe_Click" />
+                                <ui:Button x:Name="AddShortcutButton" Margin="0,0,8,4" Padding="12,6" Content="{Binding [AddShortcutButton], Source={StaticResource Loc}}" Click="AddShortcut_Click" />
+                                <ui:Button x:Name="AddFromStartMenuButton" Margin="0,0,8,4" Padding="12,6" Content="{Binding [AddFromStartMenuButton], Source={StaticResource Loc}}" Click="AddStartMenu_Click" />
+                                <ui:Button x:Name="AutoAssignSequenceButton" Margin="0,0,8,4" Padding="12,6" Content="{Binding [AutoAssignButton], Source={StaticResource Loc}}" Click="AutoAssign_Click" />
+                            </WrapPanel>
+                            <WrapPanel HorizontalAlignment="Right">
+                                <ui:Button x:Name="EditAppButton" Margin="4,0" Padding="10,5" Content="{Binding [EditAppButton], Source={StaticResource Loc}}" Click="EditApp_Click" />
                                 <ui:Button x:Name="ToggleEnableButton" Margin="4,0" Padding="10,5" Content="{Binding [ToggleEnableButton], Source={StaticResource Loc}}" Click="ToggleEnable_Click" />
                                 <ui:Button x:Name="MoveUpButton" Margin="4,0" Padding="10,5" Content="{Binding [MoveUpButton], Source={StaticResource Loc}}" Click="MoveUp_Click" />
                                 <ui:Button x:Name="MoveDownButton" Margin="4,0" Padding="10,5" Content="{Binding [MoveDownButton], Source={StaticResource Loc}}" Click="MoveDown_Click" />
                                 <ui:Button x:Name="RemoveAppButton" Margin="4,0" Padding="10,5" Appearance="Secondary" Content="{Binding [RemoveAppButton], Source={StaticResource Loc}}" Click="RemoveApp_Click" />
                             </WrapPanel>
-                        </Grid>
+                        </StackPanel>
 
                         <Grid Grid.Row="1">
-                            <ListBox x:Name="ApplicationsListBox" Background="#FF141A22" BorderBrush="#FF2C3744" SelectionChanged="ApplicationsListBox_SelectionChanged">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0">
+                                <ListBox x:Name="ApplicationsListBox"
+                                         Background="#FF141A22" BorderBrush="#FF2C3744"
+                                         AllowDrop="True"
+                                         SelectionChanged="ApplicationsListBox_SelectionChanged"
+                                         MouseDoubleClick="ApplicationsListBox_MouseDoubleClick"
+                                         PreviewMouseLeftButtonDown="ApplicationsList_PreviewMouseLeftButtonDown"
+                                         PreviewMouseMove="ApplicationsList_PreviewMouseMove"
+                                         DragOver="ApplicationsList_DragOver"
+                                         Drop="ApplicationsList_Drop">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Border Padding="12,8" BorderBrush="#FF26303D" BorderThickness="0,0,0,1">
@@ -89,9 +108,14 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="88" />
                                                 </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="#FFF0F4F8" />
-                                                    <TextBlock Text="{Binding TargetPath}" FontSize="11" Foreground="#FF8B99AA" TextTrimming="CharacterEllipsis" Margin="0,2,16,0" />
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Width="32" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                        <Image Source="{Binding Icon}" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Left" />
+                                                    </Border>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="#FFF0F4F8" />
+                                                        <TextBlock Text="{Binding TargetPath}" FontSize="11" Foreground="#FF8B99AA" TextTrimming="CharacterEllipsis" Margin="0,2,16,0" />
+                                                    </StackPanel>
                                                 </StackPanel>
                                                 <common:ArrowSequenceView Grid.Column="1" VerticalAlignment="Center" Sequence="{Binding Sequence}" KeycapSize="20" ItemSpacing="3" Margin="12,0" />
                                                 <TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="12" Foreground="{Binding StatusBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" />
@@ -100,7 +124,9 @@
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
-                            <TextBlock x:Name="EmptyAppsHint" Style="{StaticResource HintTextStyle}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding [NoAppsHint], Source={StaticResource Loc}}" IsHitTestVisible="False" FontSize="13" />
+                            <TextBlock x:Name="EmptyAppsHint" Grid.Row="0" Style="{StaticResource HintTextStyle}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding [NoAppsHint], Source={StaticResource Loc}}" IsHitTestVisible="False" FontSize="13" />
+                            </Grid>
+                            <TextBlock Grid.Row="1" Margin="4,6,0,0" FontSize="11.5" Foreground="#FF7F8E9E" Text="{Binding [DragToReorderHint], Source={StaticResource Loc}}" />
                         </Grid>
                     </Grid>
 

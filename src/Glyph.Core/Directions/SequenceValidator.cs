@@ -111,7 +111,8 @@ public static class SequenceValidator
         IEnumerable<ApplicationEntry> allEntries,
         Guid? excludingId = null,
         int minLength = MinLength,
-        int maxLength = MaxLength)
+        int maxLength = MaxLength,
+        bool isCandidateEnabled = true)
     {
         var lengthCheck = ValidateLength(candidate, minLength, maxLength);
         if (!lengthCheck.IsValid || candidate is null)
@@ -131,7 +132,7 @@ public static class SequenceValidator
             if (cmp == SequenceComparison.Unrelated) continue;
 
             var kind = cmp == SequenceComparison.Identical ? SequenceConflictKind.Duplicate : SequenceConflictKind.PrefixConflict;
-            if (other.Enabled)
+            if (other.Enabled && isCandidateEnabled)
             {
                 blocking.Add(new SequenceConflict(other.Clone(), kind, cmp));
             }

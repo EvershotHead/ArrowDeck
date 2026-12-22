@@ -80,6 +80,32 @@ public sealed class ShellIconProvider
         }, LazyThreadSafetyMode.ExecutionAndPublication)).Value;
     }
 
+    /// <summary>
+    /// Extracts the icon for a target (or shortcut's own configured icon when .lnk) and writes a PNG file.
+    /// Used to store shortcut-specific icons independently of the target path.
+    /// </summary>
+    public static bool TryExtractIconToFile(string sourcePath, string destPngPath, int pixelSize = 96)
+    {
+        try
+        {
+            var source = ExtractSystemIcon(sourcePath, pixelSize);
+            if (source is null) return false;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destPngPath)!);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            var tmp = destPngPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (var fs = File.Open(tmp, FileMode.Create, FileAccess.Write)) encoder.Save(fs);
+            File.Move(tmp, destPngPath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"TryExtractIconToFile failed for {sourcePath}: {ex.Message}");
+            return false;
+        }
+    }
+
     private static ImageSource? LoadFrozenImage(string path)
     {
         var bmp = new BitmapImage();

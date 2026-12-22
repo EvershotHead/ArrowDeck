@@ -296,7 +296,7 @@ public sealed class ApplicationRepository
                 copy.Sequence = generated;
             }
 
-            var validation = SequenceValidator.ValidateForSave(copy.Sequence, cfg.Applications, excludingId: null);
+            var validation = SequenceValidator.ValidateForSave(copy.Sequence, cfg.Applications, excludingId: null, isCandidateEnabled: copy.Enabled);
             if (!validation.IsValid)
             {
                 if (validation.Error == SequenceValidationError.Conflict)
@@ -335,7 +335,7 @@ public sealed class ApplicationRepository
             copy.Id = cfg.Applications[idx].Id;           // stable identity never changes
             copy.SortOrder = cfg.Applications[idx].SortOrder; // reorder only via MoveApplication
 
-            var validation = SequenceValidator.ValidateForSave(copy.Sequence, cfg.Applications, excludingId: copy.Id);
+            var validation = SequenceValidator.ValidateForSave(copy.Sequence, cfg.Applications, excludingId: copy.Id, isCandidateEnabled: copy.Enabled);
             if (!validation.IsValid)
             {
                 if (validation.Error == SequenceValidationError.Conflict)

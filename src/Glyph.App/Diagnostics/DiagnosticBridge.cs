@@ -160,6 +160,20 @@ public sealed class DiagnosticBridge : IDisposable
             outBufferSize: 8192);
     }
 
+    private static List<ArrowDeck.Core.Direction> ParseDirectionList(JsonElement root)
+    {
+        var list = new List<ArrowDeck.Core.Direction>();
+        if (!root.TryGetProperty("sequence", out var seq) || seq.ValueKind != JsonValueKind.Array) return list;
+        foreach (var item in seq.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && ArrowDeck.Core.DirectionKeyMap.TryFromStorageName(item.GetString(), out var d))
+                list.Add(d);
+            else if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var iv) && Enum.IsDefined(typeof(ArrowDeck.Core.Direction), iv))
+                list.Add((ArrowDeck.Core.Direction)iv);
+        }
+        return list;
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
@@ -265,6 +279,130 @@ public sealed class DiagnosticBridge : IDisposable
                 return ok ? OkJson(new { saved = true }) : ErrorJson("Repository rejected settings");
             }
 
+            case "addFromFile":
+            {
+                var app = _appAccessor();
+                var path = root.GetProperty("path").GetString() ?? string.Empty;
+                var autoAssign = !root.TryGetProperty("autoAssignSequence", out var aaF) || aaF.GetBoolean();
+                var res = await app.Dispatcher.InvokeAsync<object>(() =>
+                {
+                    var repo = app.Repository;
+                    if (!ArrowDeck.Applications.ApplicationDiscovery.InspectTarget(path, out var draft, out var err, repo.IconsDirectory))
+                    {
+                        return new { Success = false, errorCode = "InspectFailed", details = new[] { err ?? path }, id = Guid.Empty };
+                    }
+                    var entry = new ApplicationEntry
+                    {
+                        Name = draft.Name, TargetPath = draft.TargetPath, Arguments = draft.Arguments,
+                        WorkingDirectory = draft.WorkingDirectory, IconPath = draft.IconPath, Enabled = true
+                    };
+                    var r = repo.AddApplication(entry, out var id, autoAssignSequence: autoAssign);
+                    return new { r.Success, errorCode = r.ErrorCode.ToString(), details = r.Details, id };
+                }).Task.ConfigureAwait(false);
+                await Task.Delay(300).ConfigureAwait(false);
+                return OkJson(res);
+            }
+
+            case "addApplication":
+            {
+                var app = _appAccessor();
+                var seq = ParseDirectionList(root);
+                var entry = new ApplicationEntry
+                {
+                    Name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+                    TargetPath = root.TryGetProperty("targetPath", out var t) ? t.GetString() ?? "" : "",
+                    Arguments = root.TryGetProperty("arguments", out var a) ? a.GetString() : null,
+                    WorkingDirectory = root.TryGetProperty("workingDirectory", out var wd) ? wd.GetString() : null,
+                    Enabled = !root.TryGetProperty("enabled", out var en) || en.GetBoolean(),
+                    Sequence = seq
+                };
+                var autoAssign = !root.TryGetProperty("autoAssignSequence", out var aa) || aa.GetBoolean();
+                var res = await app.Dispatcher.InvokeAsync(() =>
+                {
+                    var r = app.Repository.AddApplication(entry, out var id, autoAssignSequence: autoAssign);
+                    return new { r.Success, errorCode = r.ErrorCode.ToString(), details = r.Details, id = entry.Id };
+                }).Task.ConfigureAwait(false);
+                await Task.Delay(250).ConfigureAwait(false); // allow async icon load & HUD refresh dispatch
+                return OkJson(res);
+            }
+
+            case "updateApplication":
+            {
+                var app = _appAccessor();
+                var id = Guid.Parse(root.GetProperty("id").GetString()!);
+                var entry = app.Repository.GetApplication(id);
+                if (entry is null) return ErrorJson("Entry not found");
+                if (root.TryGetProperty("name", out var nm)) entry.Name = nm.GetString() ?? entry.Name;
+                if (root.TryGetProperty("targetPath", out var tp)) entry.TargetPath = tp.GetString() ?? entry.TargetPath;
+                if (root.TryGetProperty("arguments", out var ar)) entry.Arguments = ar.GetString();
+                if (root.TryGetProperty("workingDirectory", out var wdd)) entry.WorkingDirectory = wdd.GetString();
+                if (root.TryGetProperty("enabled", out var enb)) entry.Enabled = enb.GetBoolean();
+                if (root.TryGetProperty("sequence", out _)) entry.Sequence = ParseDirectionList(root);
+                var res = await app.Dispatcher.InvokeAsync(() => app.Repository.UpdateApplication(entry)).Task.ConfigureAwait(false);
+                return OkJson(new { res.Success, errorCode = res.ErrorCode.ToString(), details = res.Details });
+            }
+
+            case "removeApplication":
+            {
+                var app = _appAccessor();
+                var id = Guid.Parse(root.GetProperty("id").GetString()!);
+                var res = await app.Dispatcher.InvokeAsync(() => app.Repository.RemoveApplication(id)).Task.ConfigureAwait(false);
+                await Task.Delay(200).ConfigureAwait(false);
+                return OkJson(new { res.Success });
+            }
+
+            case "setEnabled":
+            {
+                var app = _appAccessor();
+                var id = Guid.Parse(root.GetProperty("id").GetString()!);
+                var enabled = root.GetProperty("enabled").GetBoolean();
+                var res = await app.Dispatcher.InvokeAsync(() => app.Repository.SetEnabled(id, enabled)).Task.ConfigureAwait(false);
+                await Task.Delay(200).ConfigureAwait(false);
+                return OkJson(new { res.Success, errorCode = res.ErrorCode.ToString(), details = res.Details });
+            }
+
+            case "openEditDialog":
+            {
+                var app = _appAccessor();
+                Guid? id = root.TryGetProperty("id", out var idProp) && Guid.TryParse(idProp.GetString(), out var gid) ? gid : null;
+                var path = root.TryGetProperty("targetPath", out var tpProp) ? tpProp.GetString() : null;
+                await app.Dispatcher.InvokeAsync(() =>
+                {
+                    app.OpenSettings(0);
+                    if (path is not null)
+                    {
+                        // Open non-modal add-from-path draft via discovery for screenshot purposes
+                        var repo = app.Repository;
+                        if (ArrowDeck.Applications.ApplicationDiscovery.InspectTarget(path, out var draft, out _, repo.IconsDirectory))
+                        {
+                            var entryDraft = new ApplicationEntry
+                            {
+                                Id = Guid.NewGuid(), Name = draft.Name, TargetPath = draft.TargetPath,
+                                Arguments = draft.Arguments, WorkingDirectory = draft.WorkingDirectory,
+                                IconPath = draft.IconPath, Enabled = true
+                            };
+                            if (SequenceGenerator.TryGenerate(repo.GetApplications(), null, out var seq) && seq is not null) entryDraft.Sequence = seq;
+                            var dlgNew = new ArrowDeck.UI.ApplicationEditDialog(repo, null, entryDraft) { Owner = app.Windows.OfType<Glyph.App.UI.SettingsWindow>().FirstOrDefault() };
+                            dlgNew.Tag = "DiagEditDialog";
+                            dlgNew.Show();
+                        }
+                    }
+                    else
+                    {
+                        var entry = id.HasValue ? app.Repository.GetApplication(id.Value) : app.Repository.GetApplications().FirstOrDefault();
+                        if (entry is not null)
+                        {
+                            var dlg = new ArrowDeck.UI.ApplicationEditDialog(app.Repository, entry) { Owner = app.Windows.OfType<Glyph.App.UI.SettingsWindow>().FirstOrDefault() };
+                            dlg.Tag = "DiagEditDialog";
+                            dlg.Show();
+                        }
+                    }
+                    return 0;
+                }).Task.ConfigureAwait(false);
+                await Task.Delay(300).ConfigureAwait(false);
+                return OkJson(new { opened = true });
+            }
+
             case "openSettings":
             {
                 var tab = root.TryGetProperty("tab", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetInt32() : 0;
@@ -303,7 +441,12 @@ public sealed class DiagnosticBridge : IDisposable
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
         Window? target = null;
-        if (string.Equals(which, "hud", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(which, "editDialog", StringComparison.OrdinalIgnoreCase))
+        {
+            target = app.Windows.OfType<Window>().FirstOrDefault(w => Equals(w.Tag, "DiagEditDialog")) as Window;
+            if (target is null) throw new InvalidOperationException("Edit dialog not open");
+        }
+        else if (string.Equals(which, "hud", StringComparison.OrdinalIgnoreCase))
         {
             target = app.HudWindowForDiagnostics;
             if (target is null) throw new InvalidOperationException("HUD window not initialized yet");

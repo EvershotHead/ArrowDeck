@@ -16,9 +16,16 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using DragEventArgs = System.Windows.DragEventArgs;
+using DragDropEffects = System.Windows.DragDropEffects;
+using DragDrop = System.Windows.DragDrop;
+using ApplicationEditDialog = ArrowDeck.UI.ApplicationEditDialog;
+using StartMenuPickerWindow = ArrowDeck.UI.StartMenuPickerWindow;
 using System.Windows.Media;
 using System.Windows.Navigation;
 
+using ArrowDeck.Applications;
 using ArrowDeck.Core;
 using ArrowDeck.Core.Applications;
 using ArrowDeck.Localization;
@@ -31,19 +38,32 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 {
     private ApplicationRepository Repo => App.CurrentApp.Repository;
 
-    private sealed class AppListRow
+    private sealed class AppListRow : System.ComponentModel.INotifyPropertyChanged
     {
+        private ImageSource _icon = ShellIconProvider.GetPlaceholderIcon();
+
         public required ApplicationEntry Entry { get; init; }
         public string Name => Entry.Name;
         public string TargetPath => Entry.TargetPath;
         public List<Direction> Sequence => Entry.Sequence;
         public string StatusText => Entry.Enabled ? Localizer.Instance.Get("StatusEnabled") : Localizer.Instance.Get("StatusDisabled");
         public Brush StatusBrush => new SolidColorBrush(Entry.Enabled ? Color.FromRgb(0x7D, 0xD8, 0x7A) : Color.FromRgb(0x8A, 0x96, 0xA4));
+        public ImageSource Icon
+        {
+            get => _icon;
+            set { _icon = value; PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Icon))); }
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     }
 
     private bool _suppressEvents;
     private bool _isRecordingKey;
     private readonly List<AppListRow> _rows = new();
+    private ShellIconProvider? _iconProvider;
+    private int _iconLoadBatch;
+    private System.Windows.Point? _dragStartPoint;
+    private Guid? _dragCandidateId;
 
     public SettingsWindow()
     {
@@ -56,9 +76,14 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         Closed += SettingsWindow_Closed;
         Localizer.Instance.PropertyChanged += (_, _) => Dispatcher.Invoke(() =>
         {
+            if (!IsLoaded) return;
             RefreshApplicationList(SelectedEntryId);
             UpdateHookStatusText();
             UpdateRecordingVisuals();
+        });
+        Repo.Changed += (_, _) => Dispatcher.Invoke(() =>
+        {
+            if (IsLoaded) RefreshApplicationList(SelectedEntryId);
         });
     }
 
@@ -206,6 +231,8 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 
     private void RefreshApplicationList(Guid? keepSelectedId)
     {
+        _iconProvider ??= new ShellIconProvider(Repo.IconsDirectory);
+        var provider = _iconProvider;
         var apps = Repo.GetApplications().OrderBy(a => a.SortOrder).ToList();
         _rows.Clear();
         foreach (var a in apps) _rows.Add(new AppListRow { Entry = a });
@@ -218,6 +245,21 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         {
             ApplicationsListBox.SelectedItem = _rows.FirstOrDefault(r => r.Entry.Id == keepSelectedId.Value);
         }
+
+        // Load icons sequentially in background and push into existing row VMs.
+        var batch = ++_iconLoadBatch;
+        var snapshot = _rows.ToList();
+        _ = Task.Run(() =>
+        {
+            foreach (var row in snapshot)
+            {
+                var icon = provider.GetIcon(row.Entry.IconPath, row.Entry.TargetPath);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (batch == _iconLoadBatch && _rows.Contains(row)) row.Icon = icon;
+                });
+            }
+        });
     }
 
     private void ShowRepositoryRecoveryNoticeIfNeeded()
@@ -273,8 +315,217 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
     private void ToggleEnable_Click(object sender, RoutedEventArgs e)
     {
         if (!RequireSelectedEntry(out var entry)) return;
-        Repo.SetEnabled(entry.Id, !entry.Enabled);
+        var res = Repo.SetEnabled(entry.Id, !entry.Enabled);
+        if (!res.Success)
+        {
+            AppActionStatusText.Text = ApplicationEditDialog.FormatRepoError(res);
+            AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+            return;
+        }
         RefreshApplicationList(entry.Id);
+    }
+
+    private void AddExe_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = Localizer.Instance.Get("OpenExeDialogTitle"),
+            Filter = Localizer.Instance.Get("ExeFileFilter"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dlg.ShowDialog(this) == true) StartAddFromTargetPath(dlg.FileName);
+    }
+
+    private void AddShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = Localizer.Instance.Get("OpenLnkDialogTitle"),
+            Filter = Localizer.Instance.Get("LnkFileFilter"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dlg.ShowDialog(this) == true) StartAddFromTargetPath(dlg.FileName);
+    }
+
+    public void StartAddFromTargetPath(string path)
+    {
+        if (!ApplicationDiscovery.InspectTarget(path, out var draft, out var error, Repo.IconsDirectory))
+        {
+            AppActionStatusText.Text = Localizer.Instance.Format("ErrTargetPathNotFound", error ?? path);
+            AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+            return;
+        }
+
+        var draftEntry = new ApplicationEntry
+        {
+            Id = Guid.NewGuid(),
+            Name = draft.Name,
+            TargetPath = draft.TargetPath,
+            Arguments = draft.Arguments,
+            WorkingDirectory = draft.WorkingDirectory,
+            IconPath = draft.IconPath,
+            Enabled = true,
+            Sequence = new List<Direction>()
+        };
+
+        var editDlg = new ApplicationEditDialog(Repo, null, draftEntry) { Owner = this };
+        if (editDlg.ShowDialog() == true)
+        {
+            RefreshApplicationList(null);
+            AppActionStatusText.Text = Localizer.Instance.Format("AppAddedMessage", editDlg.SavedEntryName);
+            AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x7D, 0xD8, 0x7A));
+        }
+    }
+
+    private void AddStartMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new StartMenuPickerWindow(Repo.IconsDirectory) { Owner = this };
+        if (picker.ShowDialog() != true || picker.SelectedShortcutPaths.Count == 0) return;
+
+        var addedNames = new List<string>();
+        string? lastError = null;
+        foreach (var shortcutPath in picker.SelectedShortcutPaths)
+        {
+            if (!ApplicationDiscovery.InspectTarget(shortcutPath, out var draft, out var err, Repo.IconsDirectory))
+            {
+                lastError = Localizer.Instance.Format("ErrTargetPathNotFound", err ?? shortcutPath);
+                continue;
+            }
+
+            var entry = new ApplicationEntry
+            {
+                Name = draft.Name,
+                TargetPath = draft.TargetPath,
+                Arguments = draft.Arguments,
+                WorkingDirectory = draft.WorkingDirectory,
+                IconPath = draft.IconPath,
+                Enabled = true
+            };
+            var res = Repo.AddApplication(entry, out _, autoAssignSequence: true);
+            if (res.Success) addedNames.Add(entry.Name);
+            else lastError = ApplicationEditDialog.FormatRepoError(res);
+        }
+
+        RefreshApplicationList(null);
+        if (addedNames.Count > 0)
+        {
+            AppActionStatusText.Text = Localizer.Instance.Format("AppAddedMessage", string.Join("、", addedNames.Take(4)));
+            AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x7D, 0xD8, 0x7A));
+        }
+        else if (lastError is not null)
+        {
+            AppActionStatusText.Text = lastError;
+            AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+        }
+    }
+
+    private void EditApp_Click(object sender, RoutedEventArgs e)
+    {
+        if (!RequireSelectedEntry(out var entry)) return;
+        var dlg = new ApplicationEditDialog(Repo, entry) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            RefreshApplicationList(entry.Id);
+        }
+    }
+
+    private void AutoAssign_Click(object sender, RoutedEventArgs e)
+    {
+        if (!RequireSelectedEntry(out var entry)) return;
+        var res = Repo.AutoAssignSequence(entry.Id);
+        if (!res.Success)
+        {
+            AppActionStatusText.Text = ApplicationEditDialog.FormatRepoError(res);
+            AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+            return;
+        }
+        RefreshApplicationList(entry.Id);
+        AppActionStatusText.Text = Localizer.Instance.Get("SequenceValidText");
+        AppActionStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x7D, 0xD8, 0x7A));
+    }
+
+    private void ApplicationsListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ApplicationsListBox.SelectedItem is AppListRow) EditApp_Click(sender, e);
+    }
+
+    private void ApplicationsList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragStartPoint = null;
+        _dragCandidateId = null;
+
+        // Don't start drag from scrollbar or interactive button chrome.
+        var source = e.OriginalSource as DependencyObject;
+        if (source is not null && FindVisualAncestor<System.Windows.Controls.Primitives.ScrollBar>(source) is not null) return;
+
+        var item = source is null ? null : FindVisualAncestor<ListBoxItem>(source);
+        if (item?.DataContext is AppListRow row)
+        {
+            _dragStartPoint = e.GetPosition(ApplicationsListBox);
+            _dragCandidateId = row.Entry.Id;
+        }
+    }
+
+    private void ApplicationsList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_dragStartPoint.HasValue || !_dragCandidateId.HasValue || e.LeftButton != MouseButtonState.Pressed) return;
+        var pos = e.GetPosition(ApplicationsListBox);
+        var diff = pos - _dragStartPoint.Value;
+        if (Math.Abs(diff.X) + Math.Abs(diff.Y) < 7) return;
+
+        var draggedRow = _rows.FirstOrDefault(r => r.Entry.Id == _dragCandidateId.Value);
+        if (draggedRow is null) return;
+
+        var container = ApplicationsListBox.ItemContainerGenerator.ContainerFromItem(draggedRow) as UIElement
+                        ?? ApplicationsListBox;
+        _dragStartPoint = null;
+        _dragCandidateId = null;
+
+        DragDrop.DoDragDrop(container, draggedRow, DragDropEffects.Move);
+    }
+
+    private void ApplicationsList_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    private void ApplicationsList_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Data.GetData(typeof(AppListRow)) is not AppListRow dragged) return;
+
+        var ordered = Repo.GetApplications().OrderBy(a => a.SortOrder).ToList();
+        if (ordered.All(a => a.Id != dragged.Entry.Id)) return;
+
+        var source = e.OriginalSource as DependencyObject;
+        var targetItem = source is null ? null : FindVisualAncestor<ListBoxItem>(source);
+        int targetIndex;
+        if (targetItem?.DataContext is AppListRow targetRow)
+        {
+            targetIndex = ordered.FindIndex(a => a.Id == targetRow.Entry.Id);
+        }
+        else
+        {
+            targetIndex = ordered.Count - 1; // dropped on empty background -> move to end
+        }
+
+        if (targetIndex < 0) targetIndex = ordered.Count - 1;
+        Repo.MoveApplication(dragged.Entry.Id, targetIndex);
+        RefreshApplicationList(dragged.Entry.Id);
+    }
+
+    private static T? FindVisualAncestor<T>(DependencyObject start) where T : DependencyObject
+    {
+        var current = start;
+        while (current is not null)
+        {
+            if (current is T typed) return typed;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
     }
 
     private void RemoveApp_Click(object sender, RoutedEventArgs e)

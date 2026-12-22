@@ -147,6 +147,7 @@ public partial class App : System.Windows.Application
         {
             _hudWindow?.HandleInputEffects(e.Effects, e.CurrentBuffer, e.State, e.Candidates);
         };
+        _host.ApplicationLaunchRequested += (_, entry) => LaunchApplicationEntry(entry);
         _host.Start();
 
         Repository.Changed += (_, _) =>
@@ -242,6 +243,29 @@ public partial class App : System.Windows.Application
     public void ReloadKeymaps()
     {
         Repository?.LoadFromDisk();
+    }
+
+    private void LaunchApplicationEntry(ApplicationEntry entry)
+    {
+        // Always launch on a background thread; never run Process.Start on Hook or UI callback path.
+        _ = Task.Run(() =>
+        {
+            var result = ArrowDeck.Applications.ApplicationLauncher.Launch(entry);
+            if (!result.Success)
+            {
+                Logger.Error($"Failed to launch '{entry.Name}' (error={result.ErrorCode}, detail={result.Detail})");
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var detail = result.ErrorCode switch
+                    {
+                        ArrowDeck.Applications.LaunchErrorCode.PathEmpty => Localizer.Instance.Get("ErrTargetPathRequired"),
+                        ArrowDeck.Applications.LaunchErrorCode.TargetNotFound => Localizer.Instance.Format("ErrTargetPathNotFound", result.Detail ?? string.Empty),
+                        _ => result.Detail ?? entry.Name
+                    };
+                    _hudWindow?.ShowLaunchFailure(entry.Name, detail);
+                });
+            }
+        });
     }
 
     public void OpenSettings(int tabIndex = 0)
