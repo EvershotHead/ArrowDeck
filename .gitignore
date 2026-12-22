@@ -38,13 +38,18 @@ packages/
 .DS_Store
 Thumbs.db
 
-# Ignore docs directory maintained locally
-docs/
+# ArrowDeck tracks docs/ and scripts/ in Git (upstream ignored them locally).
 
 # Local scratch folder (do not commit)
 TODO/
 
 # Build/package output artifacts
 artifacts/
+publish/
 
-scripts/
+# Local-only game/user assets; never commit or package
+assets/local-only/
+
+# DSH local tool scratch files
+.ptc-repl-*.js
+.workbuddy/
