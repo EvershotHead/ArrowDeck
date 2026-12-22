@@ -1,15 +1,18 @@
-using System;
-using System.IO;
-using System.Reflection;
 using System.Diagnostics;
+using System.IO;
 using Microsoft.Win32;
+using Glyph.Core.Logging;
 
 namespace Glyph.App.Startup;
 
+/// <summary>
+/// Per-user Run-at-Windows-sign-in registration for ArrowDeck.
+/// Uses its own "ArrowDeck" value name and never touches a "Glyph" value on the machine.
+/// </summary>
 public static class StartupManager
 {
     private const string RunRegKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    private const string ValueName = "Glyph";
+    public const string ValueName = "ArrowDeck";
 
     public static bool IsEnabled()
     {
@@ -20,98 +23,71 @@ public static class StartupManager
             var val = key.GetValue(ValueName) as string;
             return !string.IsNullOrWhiteSpace(val);
         }
-        catch
+        catch (Exception ex)
         {
+            Logger.Warning($"StartupManager.IsEnabled failed: {ex.Message}");
             return false;
         }
     }
 
-    public static void SetEnabled(bool enabled)
+    public static bool SetEnabled(bool enabled)
     {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunRegKey, true) ?? Registry.CurrentUser.CreateSubKey(RunRegKey);
+            if (key is null)
+            {
+                Logger.Warning("StartupManager: could not open/create HKCU Run key");
+                return false;
+            }
 
             if (enabled)
             {
                 var exe = GetCurrentExePath();
-                if (!string.IsNullOrWhiteSpace(exe))
+                if (string.IsNullOrWhiteSpace(exe))
                 {
-                    key.SetValue(ValueName, $"\"{exe}\"");
-                    Trace.WriteLine($"StartupManager: Set Run key '{ValueName}' -> {exe}");
+                    Logger.Warning("StartupManager: could not determine current executable path");
+                    return false;
                 }
-                else
-                {
-                    Trace.WriteLine("StartupManager: Could not determine current exe path; not setting Run value.");
-                }
+                key.SetValue(ValueName, $"\"{exe}\"", RegistryValueKind.String);
+                Logger.Info($"StartupManager: enabled auto-start for {exe}");
             }
             else
             {
-                key.DeleteValue(ValueName, false);
-                Trace.WriteLine($"StartupManager: Removed Run key '{ValueName}'");
+                key.DeleteValue(ValueName, throwOnMissingValue: false);
+                Logger.Info("StartupManager: disabled auto-start");
             }
+            return true;
         }
         catch (Exception ex)
         {
-            Trace.WriteLine($"StartupManager: Exception in SetEnabled: {ex}");
-            // Best-effort; swallow errors so UI doesn't crash.
+            Logger.Error("StartupManager.SetEnabled failed", ex);
+            return false;
         }
     }
 
-    private static string? GetCurrentExePath()
+    public static string? GetCurrentExePath()
     {
         try
         {
-            // 1) Environment.ProcessPath (preferred on .NET 6+)
-            try
+            var env = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(env) && File.Exists(env))
             {
-                var env = Environment.ProcessPath;
-                if (!string.IsNullOrWhiteSpace(env) && File.Exists(env))
-                {
-                    return Path.GetFullPath(env);
-                }
+                return Path.GetFullPath(env);
             }
-            catch { }
 
-            // 2) Process main module
-            try
+            using var proc = Process.GetCurrentProcess();
+            var main = proc.MainModule?.FileName;
+            if (!string.IsNullOrWhiteSpace(main) && File.Exists(main))
             {
-                using var proc = Process.GetCurrentProcess();
-                var main = proc.MainModule?.FileName;
-                if (!string.IsNullOrWhiteSpace(main) && File.Exists(main))
-                {
-                    return Path.GetFullPath(main);
-                }
+                return Path.GetFullPath(main);
             }
-            catch { }
-
-            // 3) Entry assembly
-            try
-            {
-                var entry = Assembly.GetEntryAssembly()?.Location;
-                if (!string.IsNullOrWhiteSpace(entry) && File.Exists(entry))
-                {
-                    return Path.GetFullPath(entry);
-                }
-            }
-            catch { }
-
-            // 4) Executing assembly as last resort
-            try
-            {
-                var exec = Assembly.GetExecutingAssembly().Location;
-                if (!string.IsNullOrWhiteSpace(exec) && File.Exists(exec))
-                {
-                    return Path.GetFullPath(exec);
-                }
-            }
-            catch { }
 
             return null;
         }
         catch (Exception ex)
         {
-            Trace.WriteLine($"StartupManager: Exception in GetCurrentExePath: {ex}");
+            Logger.Warning($"StartupManager.GetCurrentExePath failed: {ex.Message}");
             return null;
         }
     }

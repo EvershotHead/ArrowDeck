@@ -1,0 +1,27 @@
+<UserControl x:Class="ArrowDeck.UI.Common.ArrowSequenceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:common="clr-namespace:ArrowDeck.UI.Common"
+             mc:Ignorable="d"
+             x:Name="Root"
+             d:DesignWidth="120" d:DesignHeight="24">
+    <ItemsControl x:Name="GlyphItems" VerticalAlignment="Center">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <Border Margin="{Binding Margin}" VerticalAlignment="Center">
+                    <common:DirectionGlyph
+                        GlyphDirection="{Binding Direction}"
+                        KeycapSize="{Binding DataContext.KeycapSize, RelativeSource={RelativeSource AncestorType=common:ArrowSequenceView}}"
+                        VisualState="{Binding State}" />
+                </Border>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

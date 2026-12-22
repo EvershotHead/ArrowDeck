@@ -4,10 +4,17 @@ using Glyph.Win32.Interop;
 
 namespace Glyph.Win32.Hooks;
 
+/// <summary>
+/// Low-level keyboard hook (WH_KEYBOARD_LL), hardened from upstream Glyph:
+/// - Fails open on any subscriber/parse exception so keyboard input is never blocked by a crash.
+/// - Filters LLKHF_INJECTED and LLKHF_LOWER_IL_INJECTED so software-simulated input never triggers or blocks keys.
+/// - Idempotent Start/Stop/Dispose with IsRunning status.
+/// </summary>
 public sealed class KeyboardHook : IDisposable
 {
     private readonly NativeMethods.LowLevelKeyboardProc _proc;
     private IntPtr _hookHandle;
+    private bool _disposed;
 
     public event EventHandler<KeyboardHookEventArgs>? KeyDown;
     public event EventHandler<KeyboardHookEventArgs>? KeyUp;
@@ -17,78 +24,81 @@ public sealed class KeyboardHook : IDisposable
         _proc = HookCallback;
     }
 
+    public bool IsRunning => _hookHandle != IntPtr.Zero;
+
     public void Start()
     {
-        if (_hookHandle != IntPtr.Zero)
-        {
-            return;
-        }
+        if (_disposed) throw new ObjectDisposedException(nameof(KeyboardHook));
+        if (_hookHandle != IntPtr.Zero) return;
 
         var module = NativeMethods.GetModuleHandle(null);
-        _hookHandle = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _proc, module, 0);
-        if (_hookHandle == IntPtr.Zero)
+        var handle = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _proc, module, 0);
+        if (handle == IntPtr.Zero)
         {
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         }
+
+        _hookHandle = handle;
     }
 
     public void Stop()
     {
-        if (_hookHandle == IntPtr.Zero)
-        {
-            return;
-        }
+        if (_hookHandle == IntPtr.Zero) return;
 
-        NativeMethods.UnhookWindowsHookEx(_hookHandle);
-        _hookHandle = IntPtr.Zero;
+        var handle = _hookHandle;
+        _hookHandle = IntPtr.Zero; // clear first so callbacks during teardown call next hook with handle
+        try
+        {
+            NativeMethods.UnhookWindowsHookEx(handle);
+        }
+        catch
+        {
+            // Best-effort unhook; OS also unhooks when thread/process exits.
+        }
     }
 
     public void Dispose()
     {
+        if (_disposed) return;
         Stop();
+        KeyDown = null;
+        KeyUp = null;
+        _disposed = true;
         GC.SuppressFinalize(this);
     }
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
+        if (nCode >= 0 && _hookHandle != IntPtr.Zero)
         {
-            var message = wParam.ToInt32();
-            if (message == NativeMethods.WM_KEYDOWN || message == NativeMethods.WM_SYSKEYDOWN)
+            try
             {
-                var data = Marshal.PtrToStructure<NativeMethods.KbdLlHookStruct>(lParam);
-
-                // Don't process injected input (e.g., our own SendInput typing).
-                if ((data.flags & (NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_LOWER_IL_INJECTED)) != 0)
+                var message = wParam.ToInt32();
+                if (message == NativeMethods.WM_KEYDOWN || message == NativeMethods.WM_SYSKEYDOWN ||
+                    message == NativeMethods.WM_KEYUP || message == NativeMethods.WM_SYSKEYUP)
                 {
-                    return NativeMethods.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
-                }
+                    var data = Marshal.PtrToStructure<NativeMethods.KbdLlHookStruct>(lParam);
 
-                var args = new KeyboardHookEventArgs(data.vkCode, data.scanCode, data.flags);
-                KeyDown?.Invoke(this, args);
+                    // Ignore software-injected keyboard events completely (pass them to next hook).
+                    if ((data.flags & (NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_LOWER_IL_INJECTED)) != 0)
+                    {
+                        return NativeMethods.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+                    }
 
-                if (args.Suppress)
-                {
-                    return (IntPtr)1;
+                    var isDown = message == NativeMethods.WM_KEYDOWN || message == NativeMethods.WM_SYSKEYDOWN;
+                    var args = new KeyboardHookEventArgs(data.vkCode, data.scanCode, data.flags);
+                    var handler = isDown ? KeyDown : KeyUp;
+                    handler?.Invoke(this, args);
+
+                    if (args.Suppress)
+                    {
+                        return (IntPtr)1;
+                    }
                 }
             }
-            else if (message == NativeMethods.WM_KEYUP || message == NativeMethods.WM_SYSKEYUP)
+            catch
             {
-                var data = Marshal.PtrToStructure<NativeMethods.KbdLlHookStruct>(lParam);
-
-                // Don't process injected input.
-                if ((data.flags & (NativeMethods.LLKHF_INJECTED | NativeMethods.LLKHF_LOWER_IL_INJECTED)) != 0)
-                {
-                    return NativeMethods.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
-                }
-
-                var args = new KeyboardHookEventArgs(data.vkCode, data.scanCode, data.flags);
-                KeyUp?.Invoke(this, args);
-
-                if (args.Suppress)
-                {
-                    return (IntPtr)1;
-                }
+                // Fail-open: never let an exception inside a hook subscriber swallow user keys.
             }
         }
 

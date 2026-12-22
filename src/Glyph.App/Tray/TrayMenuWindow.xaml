@@ -1,7 +1,7 @@
 <Window x:Class="Glyph.App.Tray.TrayMenuWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Glyph Tray Menu"
+    Title="ArrowDeck Tray Menu"
     WindowStyle="None"
     AllowsTransparency="True"
     Background="Transparent"
@@ -10,66 +10,55 @@
     Topmost="True"
     SizeToContent="WidthAndHeight">
     <Border x:Name="MenuBorder"
-        BorderThickness="1"
-        CornerRadius="6"
-        Padding="2"
-        Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
-        BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}"
-        SizeChanged="MenuBorder_SizeChanged">
+            Background="#F21A2028"
+            BorderBrush="#FF495868"
+            BorderThickness="1"
+            CornerRadius="4"
+            Padding="4"
+            MinWidth="220">
         <StackPanel>
-            <TextBlock x:Name="OpenGuiText" 
-                       Text="Open GUI" 
-                       FontSize="12"
-                       Padding="6,4"
-                       Foreground="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"
-                       Cursor="Hand"
-                       MouseDown="OpenGuiText_MouseDown"
-                       MouseEnter="MenuItem_MouseEnter"
-                       MouseLeave="MenuItem_MouseLeave" />
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="OpenSettings_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <TextBlock x:Name="OpenSettingsLabel" Foreground="#FFE8EEF4" FontSize="13" />
+            </Border>
 
-            <TextBlock x:Name="StartOnStartupText" 
-                       Text="Start on startup" 
-                       FontSize="12"
-                       Padding="6,4"
-                       Foreground="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"
-                       Cursor="Hand"
-                       MouseDown="StartOnStartupText_MouseDown"
-                       MouseEnter="MenuItem_MouseEnter"
-                       MouseLeave="MenuItem_MouseLeave" />
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="ToggleHud_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="HudCheck" Width="18" Foreground="#FFE8B840" FontSize="12" FontWeight="Bold" />
+                    <TextBlock x:Name="HudLabel" Foreground="#FFE8EEF4" FontSize="13" />
+                </StackPanel>
+            </Border>
 
-            <Separator Margin="0,1" />
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="ToggleListening_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ListeningCheck" Width="18" Foreground="#FFE8B840" FontSize="12" FontWeight="Bold" />
+                    <TextBlock x:Name="ListeningLabel" Foreground="#FFE8EEF4" FontSize="13" />
+                </StackPanel>
+            </Border>
 
-            <TextBlock x:Name="OpenConfigText" 
-                       Text="Open Config Folder" 
-                       FontSize="12"
-                       Padding="6,4"
-                       Foreground="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"
-                       Cursor="Hand"
-                       MouseDown="OpenConfigText_MouseDown"
-                       MouseEnter="MenuItem_MouseEnter"
-                       MouseLeave="MenuItem_MouseLeave" />
-            
-            <TextBlock x:Name="OpenLogsText" 
-                       Text="Open Logs Folder" 
-                       FontSize="12"
-                       Padding="6,4"
-                       Foreground="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"
-                       Cursor="Hand"
-                       MouseDown="OpenLogsText_MouseDown"
-                       MouseEnter="MenuItem_MouseEnter"
-                       MouseLeave="MenuItem_MouseLeave" />
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="Startup_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="StartupCheck" Width="18" Foreground="#FFE8B840" FontSize="12" FontWeight="Bold" />
+                    <TextBlock x:Name="StartupLabel" Foreground="#FFE8EEF4" FontSize="13" />
+                </StackPanel>
+            </Border>
 
-            <Separator Margin="0,1" />
+            <Separator Margin="6,4" Background="#FF38434F" />
 
-            <TextBlock x:Name="ExitText" 
-                       Text="Exit" 
-                       FontSize="12"
-                       Padding="6,4"
-                       Foreground="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"
-                       Cursor="Hand"
-                       MouseDown="ExitText_MouseDown"
-                       MouseEnter="MenuItem_MouseEnter"
-                       MouseLeave="MenuItem_MouseLeave" />
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="OpenConfig_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <TextBlock x:Name="OpenConfigLabel" Foreground="#FFE8EEF4" FontSize="13" />
+            </Border>
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="OpenLogs_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <TextBlock x:Name="OpenLogsLabel" Foreground="#FFE8EEF4" FontSize="13" />
+            </Border>
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="About_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <TextBlock x:Name="AboutLabel" Foreground="#FFE8EEF4" FontSize="13" />
+            </Border>
+
+            <Separator Margin="6,4" Background="#FF38434F" />
+
+            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="Exit_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <TextBlock x:Name="ExitLabel" Foreground="#FFFF8585" FontSize="13" />
+            </Border>
         </StackPanel>
     </Border>
 </Window>

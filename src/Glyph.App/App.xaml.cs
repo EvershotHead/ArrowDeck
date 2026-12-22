@@ -1,9 +1,15 @@
-﻿using System;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
+using MessageBox = System.Windows.MessageBox;
+using MessageBoxButton = System.Windows.MessageBoxButton;
+using MessageBoxImage = System.Windows.MessageBoxImage;
 
-using Glyph.App.Overlay.Theming;
+using ArrowDeck.Core;
+using ArrowDeck.Core.Applications;
+using ArrowDeck.Localization;
+using ArrowDeck.Diagnostics;
+using Glyph.App.Startup;
 using Glyph.App.Tray;
 using Glyph.Core.Logging;
 
@@ -11,107 +17,231 @@ namespace Glyph.App;
 
 public partial class App : System.Windows.Application
 {
-    private GlyphHost? _host;
+    private const string SingleInstanceMutexName = @"Local\ArrowDeck.SingleInstance.8E3B2F1A-4C6D-4F2E";
+
+    private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _showSettingsEvent;
+    private CancellationTokenSource? _singleInstanceCts;
+    private ArrowDeckHost? _host;
     private TrayIconService? _tray;
+    private DiagnosticBridge? _diagnostics;
+    private bool _exiting;
 
-    public void ReloadKeymaps()
-    {
-        _host?.ReloadKeymaps();
-    }
+    public ApplicationRepository Repository { get; private set; } = null!;
+    public ArrowDeckHost? Host => _host;
+    public Window? HudWindowForDiagnostics { get; internal set; }
 
-    public void ApplyConfig(Glyph.App.Config.AppConfig cfg)
+    public static App CurrentApp => (App)System.Windows.Application.Current;
+
+    public App()
     {
-        try
+        DispatcherUnhandledException += (_, e) =>
         {
-            if (cfg is null) return;
-
-            if (_host is not null)
-            {
-                var seq = (cfg.GlyphSequence is { Count: > 0 })
-                    ? cfg.GlyphSequence
-                    : (cfg.Glyph is null ? null : new List<Glyph.App.Config.GlyphKeyConfig> { cfg.Glyph });
-
-                _host.UpdateGlyphSequence(seq);
-            }
-
-            // Persist config and reload ThemeManager (theme and breadcrumbs mode)
+            Logger.Error("Unhandled UI dispatcher exception", e.Exception);
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
             try
             {
-                Glyph.App.Config.AppConfig.Save(cfg);
+                if (e.ExceptionObject is Exception ex)
+                {
+                    Logger.Error("Unhandled domain exception (stopping hook for safety)", ex);
+                }
+                _host?.StopHook();
             }
-            catch
-            {
-                // best-effort
-            }
-
-            Glyph.App.Overlay.Theming.ThemeManager.Reload();
-        }
-        catch
+            catch { }
+        };
+        System.Windows.Forms.Application.ApplicationExit += (_, _) =>
         {
-            // best-effort
-        }
-    }
-
-    /// <summary>
-    /// Apply the user's Windows system theme (light/dark) to Wpf.Ui controls.
-    /// </summary>
-    public static void ApplySystemTheme()
-    {
-        try
+            // WinForms notify icon cleanup is handled in OnExit; no-op here.
+        };
+        Microsoft.Win32.SystemEvents.SessionEnding += (_, _) =>
         {
-            var theme = WindowsThemeHelper.IsLightTheme()
-                ? Wpf.Ui.Appearance.ApplicationTheme.Light
-                : Wpf.Ui.Appearance.ApplicationTheme.Dark;
-            Wpf.Ui.Appearance.ApplicationThemeManager.Apply(theme);
-        }
-        catch
-        {
-            // best-effort
-        }
+            try { _host?.StopHook(); } catch { }
+        };
     }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+
+        // Single instance lock before touching hooks or config.
+        bool createdNew;
+        _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out createdNew);
+        if (!createdNew)
+        {
+            // Signal the existing instance to show its Settings window, then exit cleanly without touching hooks.
+            try
+            {
+                using var existingEvent = EventWaitHandle.OpenExisting(ShowSettingsEventName);
+                existingEvent.Set();
+            }
+            catch { }
+            Shutdown();
+            return;
+        }
+
+        Logger.Configure(AppPaths.LogDirectory, "arrowdeck");
+        Logger.Info("ArrowDeck starting...");
+
+        try
+        {
+            _showSettingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsEventName);
+            _singleInstanceCts = new CancellationTokenSource();
+            var token = _singleInstanceCts.Token;
+            var handle = _showSettingsEvent;
+            Task.Run(() =>
+            {
+                try
+                {
+                    while (!token.IsCancellationRequested)
+                    {
+                        var signaled = WaitHandle.WaitAny(new[] { handle }) == 0;
+                        if (signaled && !token.IsCancellationRequested)
+                        {
+                            Dispatcher.BeginInvoke(() => OpenSettings());
+                        }
+                    }
+                }
+                catch { }
+            }, token);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to create ShowSettings signal handle: {ex.Message}");
+        }
 
         TrySetWorkingDirectoryToExecutableDirectory();
 
-        ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+        try { Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark); } catch { }
 
-        Logger.Info("Glyph.App starting (background mode)");
+        // Never initialize upstream ThemeManager here: it writes into %APPDATA%\Glyph.
+        Repository = new ApplicationRepository();
+        var settings = Repository.GetSettings();
+        Localizer.Instance.SetLanguage(settings.Language);
 
-        // Apply system light/dark theme to Wpf.Ui controls.
-        ApplySystemTheme();
-
-        // Load user theme overrides (if present) and start hot-reload watcher.
-        ThemeManager.Initialize();
-
-        _host = new GlyphHost();
-        _host.Start();
-
-        // Tray icon for background UX
-        _tray = new TrayIconService();
+        _tray = new TrayIconService
+        {
+            OpenGuiAction = () => OpenSettings(),
+            AboutAction = () => OpenSettings(4),
+            ToggleHudAction = ToggleHudVisibility,
+            ToggleListeningAction = ToggleListeningFromTray,
+            ToggleStartupAction = SetStartupFromTray
+        };
         _tray.Start();
 
-        // Show Settings window on first run so users notice Glyph is running.
-        try
-        {
-            var cfg = Glyph.App.Config.AppConfig.Load();
-            if (!cfg.HasShownInitialGui)
-            {
-                // Mark as shown before opening to avoid reentrancy on failures.
-                cfg.HasShownInitialGui = true;
-                Glyph.App.Config.AppConfig.Save(cfg);
+        _host = new ArrowDeckHost(Repository);
+        _host.ListeningStateChanged += (_, _) => UpdateTrayState();
+        _host.StateChanged += (_, _) => UpdateTrayState();
+        _host.Start();
 
-                // Open Settings window on the UI thread.
-                var settings = new Glyph.App.UI.SettingsWindow();
-                settings.Show();
-            }
-        }
-        catch
+        Repository.Changed += (_, _) =>
         {
-            // Best-effort; don't crash startup if settings window fails to open.
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_exiting) return;
+                var s = Repository.GetSettings();
+                ApplyRuntimeSettings(s);
+            });
+        };
+
+        UpdateTrayState();
+        ApplyRuntimeSettings(settings);
+
+        if (string.IsNullOrEmpty(_host.HookErrorMessage) == false)
+        {
+            var msg = _host.HookErrorMessage!;
+            Dispatcher.BeginInvoke(async () =>
+            {
+                await Task.Delay(800);
+                _tray?.ShowBalloonTip(Localizer.Instance.Get("TrayHookFailedTitle"), msg, System.Windows.Forms.ToolTipIcon.Error);
+            });
         }
+
+        if (DiagnosticBridge.IsEnabled)
+        {
+            _diagnostics = new DiagnosticBridge(() => this);
+            _diagnostics.Start();
+        }
+
+        var showInitial = !settings.HasShownInitialGui || e.Args.Contains("--open-settings", StringComparer.OrdinalIgnoreCase);
+        if (showInitial)
+        {
+            try
+            {
+                settings.HasShownInitialGui = true;
+                Repository.SaveSettings(settings);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Could not persist HasShownInitialGui: {ex.Message}");
+            }
+            OpenSettings();
+        }
+    }
+
+    private const string ShowSettingsEventName = @"Local\ArrowDeck.ShowSettings.8E3B2F1A-4C6D-4F2E";
+
+    public void ApplyRuntimeSettings(ArrowDeckSettings settings)
+    {
+        Localizer.Instance.SetLanguage(settings.Language);
+        _host?.ApplySettings(settings);
+        UpdateTrayState();
+        // M3 HUD subscribes to settings via ApplySettings as well.
+    }
+
+    private void UpdateTrayState()
+    {
+        if (_tray is null || Repository is null) return;
+        var s = Repository.GetSettings();
+        _tray.UpdateState(s.HudVisible, _host?.IsListening ?? false, s.StartWithWindows || StartupManager.IsEnabled());
+    }
+
+    private void ToggleHudVisibility()
+    {
+        var s = Repository.GetSettings();
+        s.HudVisible = !s.HudVisible;
+        Repository.SaveSettings(s);
+    }
+
+    private void ToggleListeningFromTray()
+    {
+        if (_host is null) return;
+        _host.SetListening(!_host.IsListening);
+    }
+
+    private void SetStartupFromTray(bool enabled)
+    {
+        StartupManager.SetEnabled(enabled);
+        var s = Repository.GetSettings();
+        s.StartWithWindows = enabled;
+        Repository.SaveSettings(s);
+        UpdateTrayState();
+    }
+
+    /// <summary>
+    /// Retained so unused upstream UI classes still compile; reloads ArrowDeck's own config repository.
+    /// </summary>
+    public void ReloadKeymaps()
+    {
+        Repository?.LoadFromDisk();
+    }
+
+    public void OpenSettings(int tabIndex = 0)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            var window = System.Windows.Application.Current.Windows.OfType<UI.SettingsWindow>().FirstOrDefault() ?? new UI.SettingsWindow();
+            if (!window.IsVisible) window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            if (tabIndex >= 0) window.SelectTab(tabIndex);
+            window.Activate();
+            window.Topmost = true;
+            window.Topmost = false;
+            window.Focus();
+        });
     }
 
     private static void TrySetWorkingDirectoryToExecutableDirectory()
@@ -119,76 +249,49 @@ public partial class App : System.Windows.Application
         try
         {
             var processPath = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(processPath) || !File.Exists(processPath))
-            {
-                return;
-            }
-
-            var resolvedPath = GetFinalPathName(processPath) ?? processPath;
-            var dir = Path.GetDirectoryName(resolvedPath);
-            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
-            {
-                return;
-            }
-
-            Directory.SetCurrentDirectory(dir);
-            Logger.Info($"Working directory set to: {dir}");
+            if (string.IsNullOrWhiteSpace(processPath) || !File.Exists(processPath)) return;
+            var dir = Path.GetDirectoryName(processPath);
+            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) Directory.SetCurrentDirectory(dir);
         }
         catch
         {
-            // Best-effort; never fail app startup due to cwd.
+            // Best-effort only.
         }
     }
-
-    private static string? GetFinalPathName(string path)
-    {
-        try
-        {
-            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var handle = stream.SafeFileHandle;
-            if (handle.IsInvalid)
-            {
-                return null;
-            }
-
-            // 4096 should be plenty for a Windows path.
-            Span<char> buffer = stackalloc char[4096];
-            var len = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
-            if (len == 0 || len >= buffer.Length)
-            {
-                return null;
-            }
-
-            var full = new string(buffer[..(int)len]);
-            // Strip Win32 extended-length prefix if present.
-            return full.StartsWith("\\\\?\\", StringComparison.Ordinal) ? full[4..] : full;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern uint GetFinalPathNameByHandleW(
-        Microsoft.Win32.SafeHandles.SafeFileHandle hFile,
-        Span<char> lpszFilePath,
-        uint cchFilePath,
-        uint dwFlags);
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _exiting = true;
+        Logger.Info("ArrowDeck exiting; releasing keyboard hook and tray icon");
+        try { _diagnostics?.Dispose(); } catch { }
+        try
+        {
+            _singleInstanceCts?.Cancel();
+            _showSettingsEvent?.Set();
+            _showSettingsEvent?.Dispose();
+            _showSettingsEvent = null;
+        }
+        catch { }
+
         try
         {
             _tray?.Dispose();
             _host?.Dispose();
         }
-        catch
-        {
-            // Best-effort cleanup; logging may already be shutting down.
-        }
+        catch { }
 
+        try
+        {
+            if (_singleInstanceMutex is not null)
+            {
+                _singleInstanceMutex.ReleaseMutex();
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+            }
+        }
+        catch { }
+
+        Logger.Shutdown();
         base.OnExit(e);
     }
 }
-
