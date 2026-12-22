@@ -265,7 +265,7 @@ public sealed class ApplicationRepository
         return ConfigOperationResult.Ok();
     }
 
-    public ConfigOperationResult AddApplication(ApplicationEntry entry, out Guid assignedId)
+    public ConfigOperationResult AddApplication(ApplicationEntry entry, out Guid assignedId, bool autoAssignSequence = true)
     {
         assignedId = Guid.Empty;
         if (entry is null) return ConfigOperationResult.Fail(ConfigErrorCode.NameRequired);
@@ -285,6 +285,27 @@ public sealed class ApplicationRepository
                 newId = Guid.NewGuid();
                 copy.Id = newId;
             }
+
+            // Only auto-assign if no sequence was provided and auto-assignment requested; never touch other entries.
+            if (copy.Sequence.Count == 0 && autoAssignSequence)
+            {
+                if (!SequenceGenerator.TryGenerate(cfg.Applications, excludeId: null, out var generated) || generated is null)
+                {
+                    return ConfigOperationResult.Fail(ConfigErrorCode.SequenceInvalidLength);
+                }
+                copy.Sequence = generated;
+            }
+
+            var validation = SequenceValidator.ValidateForSave(copy.Sequence, cfg.Applications, excludingId: null);
+            if (!validation.IsValid)
+            {
+                if (validation.Error == SequenceValidationError.Conflict)
+                {
+                    return ConfigOperationResult.Fail(ConfigErrorCode.SequenceConflict, GetDistinctConflictNames(validation));
+                }
+                return ConfigOperationResult.Fail(ConfigErrorCode.SequenceInvalidLength, copy.Sequence.Count.ToString());
+            }
+
             copy.SortOrder = cfg.Applications.Count == 0 ? 0 : cfg.Applications.Max(a => a.SortOrder) + 1;
             cfg.Applications.Add(copy);
             return ConfigOperationResult.Ok();
@@ -313,10 +334,47 @@ public sealed class ApplicationRepository
             copy.TargetPath = copy.TargetPath.Trim();
             copy.Id = cfg.Applications[idx].Id;           // stable identity never changes
             copy.SortOrder = cfg.Applications[idx].SortOrder; // reorder only via MoveApplication
+
+            var validation = SequenceValidator.ValidateForSave(copy.Sequence, cfg.Applications, excludingId: copy.Id);
+            if (!validation.IsValid)
+            {
+                if (validation.Error == SequenceValidationError.Conflict)
+                {
+                    return ConfigOperationResult.Fail(ConfigErrorCode.SequenceConflict, GetDistinctConflictNames(validation));
+                }
+                return ConfigOperationResult.Fail(ConfigErrorCode.SequenceInvalidLength, copy.Sequence.Count.ToString());
+            }
+
             cfg.Applications[idx] = copy;
             return ConfigOperationResult.Ok();
         });
     }
+
+    public ConfigOperationResult AutoAssignSequence(Guid id)
+    {
+        return Mutate(cfg =>
+        {
+            var entry = cfg.Applications.FirstOrDefault(a => a.Id == id);
+            if (entry is null) return ConfigOperationResult.Fail(ConfigErrorCode.NotFound);
+
+            if (!SequenceGenerator.TryGenerate(cfg.Applications, excludeId: id, out var generated) || generated is null)
+            {
+                return ConfigOperationResult.Fail(ConfigErrorCode.SequenceInvalidLength);
+            }
+
+            var validation = SequenceValidator.ValidateForSave(generated, cfg.Applications, excludingId: id);
+            if (!validation.IsValid)
+            {
+                return ConfigOperationResult.Fail(ConfigErrorCode.SequenceConflict, GetDistinctConflictNames(validation));
+            }
+
+            entry.Sequence = generated;
+            return ConfigOperationResult.Ok();
+        });
+    }
+
+    private static string[] GetDistinctConflictNames(SequenceValidationResult validation) =>
+        validation.Conflicts.Select(c => c.ConflictingEntry.Name).Distinct(StringComparer.Ordinal).ToArray();
 
     public ConfigOperationResult RemoveApplication(Guid id)
     {
@@ -336,6 +394,19 @@ public sealed class ApplicationRepository
             var item = cfg.Applications.FirstOrDefault(a => a.Id == id);
             if (item is null) return ConfigOperationResult.Fail(ConfigErrorCode.NotFound);
             item.Enabled = enabled;
+
+            if (enabled)
+            {
+                var validation = SequenceValidator.ValidateForSave(item.Sequence, cfg.Applications, excludingId: id);
+                if (!validation.IsValid)
+                {
+                    if (validation.Error == SequenceValidationError.Conflict)
+                    {
+                        return ConfigOperationResult.Fail(ConfigErrorCode.SequenceConflict, GetDistinctConflictNames(validation));
+                    }
+                    return ConfigOperationResult.Fail(ConfigErrorCode.SequenceInvalidLength, item.Sequence.Count.ToString());
+                }
+            }
             return ConfigOperationResult.Ok();
         });
     }

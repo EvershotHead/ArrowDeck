@@ -33,7 +33,6 @@ public sealed class DiagnosticBridge : IDisposable
     private readonly Func<App> _appAccessor;
     private readonly CancellationTokenSource _cts = new();
     private readonly string _pipeName;
-    private Task? _serverLoop;
 
     public static bool IsEnabled =>
         string.Equals(Environment.GetEnvironmentVariable(EnableEnvironmentVariable), "1", StringComparison.Ordinal);
@@ -47,14 +46,36 @@ public sealed class DiagnosticBridge : IDisposable
 
     public string PipeName => _pipeName;
 
+    private readonly List<Task> _workerTasks = new();
+
     public void Start()
     {
         if (!IsEnabled) return;
-        _serverLoop = Task.Run(ServerLoopAsync);
+        // Independent workers each own a dedicated pipe handle: create -> listen -> serve one request -> close (never Disconnect).
+        for (int i = 0; i < 4; i++)
+        {
+            var idx = i;
+            _workerTasks.Add(Task.Run(() => WorkerLoopAsync(idx)));
+        }
         Logger.Warning($"Diagnostic bridge started on pipe {_pipeName} (test mode enabled via environment)");
     }
 
-    private async Task ServerLoopAsync()
+    private readonly object _pipeSync = new();
+    private readonly List<NamedPipeServerStream> _activePipes = new();
+
+    private static bool IsShutdownRequest(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        try
+        {
+            using var d = JsonDocument.Parse(line);
+            return d.RootElement.TryGetProperty("cmd", out var c) &&
+                   string.Equals(c.GetString(), "shutdown", StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
+    }
+
+    private async Task WorkerLoopAsync(int workerIndex)
     {
         while (!_cts.IsCancellationRequested)
         {
@@ -62,13 +83,18 @@ public sealed class DiagnosticBridge : IDisposable
             try
             {
                 pipe = CreateSecuredPipe(_pipeName);
+                lock (_pipeSync) _activePipes.Add(pipe);
+
                 await pipe.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
 
                 string? requestLine = null;
+                bool shutdownAfterReply = false;
+
                 using (var reader = new StreamReader(pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true))
-                using (var writer = new StreamWriter(pipe, new UTF8Encoding(false), bufferSize: 4096, leaveOpen: true) { AutoFlush = true })
+                using (var writer = new StreamWriter(pipe, new UTF8Encoding(false), bufferSize: 4096, leaveOpen: true) { AutoFlush = false })
                 {
                     requestLine = await reader.ReadLineAsync().ConfigureAwait(false);
+                    shutdownAfterReply = IsShutdownRequest(requestLine);
                     string responseJson;
                     try
                     {
@@ -82,25 +108,42 @@ public sealed class DiagnosticBridge : IDisposable
                     }
 
                     await writer.WriteLineAsync(responseJson).ConfigureAwait(false);
-                    await writer.FlushAsync().ConfigureAwait(false);
+                    writer.Flush(); // FlushFileBuffers: waits until client has read the bytes
                 }
 
-                if (pipe.IsConnected) pipe.Disconnect();
+                // Close handle directly WITHOUT calling Disconnect(): a closed handle never re-enters LISTENING,
+                // eliminating the race where a rapid next client connects to a dying handle.
+                lock (_pipeSync) _activePipes.Remove(pipe);
                 pipe.Dispose();
                 pipe = null;
+
+                if (shutdownAfterReply)
+                {
+                    var app = _appAccessor();
+                    await app.Dispatcher.InvokeAsync(() => app.Shutdown()).Task.ConfigureAwait(false);
+                    return;
+                }
             }
             catch (OperationCanceledException)
             {
-                pipe?.Dispose();
+                CloseWorkerPipe(ref pipe);
                 break;
             }
             catch (Exception ex)
             {
-                pipe?.Dispose();
-                Logger.Warning($"Diagnostic bridge connection error: {ex.Message}");
-                await Task.Delay(100, _cts.Token).ContinueWith(_ => { }, TaskScheduler.Default);
+                CloseWorkerPipe(ref pipe);
+                Logger.Warning($"Diagnostic bridge worker {workerIndex} error: {ex.Message}");
+                try { await Task.Delay(50).ConfigureAwait(false); } catch { }
             }
         }
+    }
+
+    private void CloseWorkerPipe(ref NamedPipeServerStream? pipe)
+    {
+        if (pipe is null) return;
+        try { lock (_pipeSync) _activePipes.Remove(pipe); } catch { }
+        try { pipe.Dispose(); } catch { }
+        pipe = null;
     }
 
     private static NamedPipeServerStream CreateSecuredPipe(string pipeName)
@@ -150,6 +193,7 @@ public sealed class DiagnosticBridge : IDisposable
                     inputState = app.Host?.CurrentStateName ?? "Idle",
                     buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
                     lastSuppress = app.Host?.LastDecisionSuppress ?? false,
+                    lastEffects = app.Host?.LastEffectNames ?? Array.Empty<string>(),
                     configPath = app.Repository.ConfigPath,
                     configDirectory = app.Repository.ConfigDirectory,
                     settings = app.Repository.GetSettings(),
@@ -164,15 +208,34 @@ public sealed class DiagnosticBridge : IDisposable
                 var isDown = root.GetProperty("isDown").GetBoolean();
                 var injected = root.TryGetProperty("injected", out var inj) && inj.GetBoolean();
                 var app = _appAccessor();
-                var result = await app.Dispatcher.InvokeAsync(() => app.Host?.ProcessExternalKeyForTest(vk, isDown, injected)).Task.ConfigureAwait(false);
+                var result = await app.Dispatcher.InvokeAsync(() =>
+                {
+                    var d = app.Host?.ProcessExternalKeyForTest(vk, isDown, injected);
+                    return new
+                    {
+                        suppress = d?.Suppress ?? false,
+                        state = app.Host?.CurrentStateName ?? "Idle",
+                        buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
+                        effects = app.Host?.LastEffectNames ?? Array.Empty<string>()
+                    };
+                }).Task.ConfigureAwait(false);
                 return OkJson(result);
             }
 
             case "tick":
             {
                 var app = _appAccessor();
-                await app.Dispatcher.InvokeAsync(() => app.Host?.TickForTest(DateTimeOffset.UtcNow)).Task.ConfigureAwait(false);
-                return OkJson(new { ok = true });
+                await app.Dispatcher.InvokeAsync(() =>
+                {
+                    app.Host?.TickForTest(DateTimeOffset.UtcNow);
+                    return 0;
+                }).Task.ConfigureAwait(false);
+                return OkJson(new
+                {
+                    state = app.Host?.CurrentStateName ?? "Idle",
+                    buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
+                    effects = app.Host?.LastEffectNames ?? Array.Empty<string>()
+                });
             }
 
             case "openSettings":
@@ -194,11 +257,8 @@ public sealed class DiagnosticBridge : IDisposable
             }
 
             case "shutdown":
-            {
-                var app = _appAccessor();
-                await app.Dispatcher.InvokeAsync(() => app.Shutdown()).Task.ConfigureAwait(false);
+                // Executed AFTER the response is written and pipe disconnected in ServerLoopAsync.
                 return OkJson(new { shuttingDown = true });
-            }
 
             default:
                 return ErrorJson($"Unknown diagnostic command: {cmd}");
@@ -258,22 +318,19 @@ public sealed class DiagnosticBridge : IDisposable
 
     public void Dispose()
     {
+        try { _cts.Cancel(); } catch { }
         try
         {
-            _cts.Cancel();
-            // Connect briefly to wake up WaitForConnectionAsync so loop can exit.
-            try
+            lock (_pipeSync)
             {
-                using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
-                client.Connect(timeout: 300);
+                foreach (var p in _activePipes.ToArray())
+                {
+                    try { p.Dispose(); } catch { }
+                }
+                _activePipes.Clear();
             }
-            catch { }
-            _serverLoop?.Wait(millisecondsTimeout: 1000);
-            _cts.Dispose();
         }
-        catch
-        {
-            // Best-effort disposal.
-        }
+        catch { }
+        // Never block UI thread waiting on worker tasks during app shutdown.
     }
 }
