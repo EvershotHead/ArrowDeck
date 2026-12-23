@@ -113,7 +113,7 @@ Start-Sleep -Seconds 3
 powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Version 0.1.0-alpha.1 -Runtime win-x64
 ```
 
-脚本使用上游同款参数（`--self-contained true -p:PublishSingleFile=false` 或目录发布，确保 `LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt` 明确复制到 `ArrowDeck/` 目录并打包为 zip），计算 SHA256 输出到 `SHA256SUMS.txt`，并检查 zip 内不包含 `assets/local-only/`、`local-only` 目录或 Wiki 箭头文件名。
+脚本使用上游 `release.yml` 同款参数（`--self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true`），在 staging 中组装 `ArrowDeck/` 顶层目录（放入 `ArrowDeck.exe` 单文件、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt`，去掉 `.pdb`），用显式 `ZipArchive` 以标准正斜杠 `/` 写入 zip 条目，计算 SHA256 输出到 `SHA256SUMS-<runtime>.txt` 与 `SHA256SUMS.txt`，并检查 zip 内不包含 `local-only`、Wiki SVG、任何 `.svg` 或 `YamlDotNet.dll` / `Glyph.Actions.dll`。支持参数 `-Version`（默认 `0.1.0-alpha.1`）、`-Runtime`（`win-x64` 或 `win-arm64`）、`-OutDir`。
 
 ## 7. 需要用户本人完成的物理键盘手工验证清单
 

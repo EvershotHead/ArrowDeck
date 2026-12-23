@@ -8,9 +8,9 @@ ArrowDeck 是一款参考《HELLDIVERS 2》战备指令界面风格的 Windows �
 
 【运行环境】
 - Windows 11 x64（兼容 Windows 10 22H2 及以上）
-- 本包为 self-contained 自包含发布，无需单独安装 .NET Runtime。
-- 请保持解压后的整个 ArrowDeck 文件夹完整，运行其中的 ArrowDeck.exe。
-  切勿只把 ArrowDeck.exe 单独复制到桌面运行（依赖同目录 DLL 文件）。
+- 本包为 self-contained 自包含单文件发布（.NET 运行时与依赖已内嵌在 ArrowDeck.exe 中），无需单独安装 .NET Runtime。
+- 解压出整个 ArrowDeck 文件夹到任意位置后，双击其中的 ArrowDeck.exe 即可运行。
+  建议将随附的 LICENSE、THIRD-PARTY-NOTICES.md、README.txt 与程序一起保留备查（配置文件独立保存在 %APPDATA%\ArrowDeck）。
 
 【快速上手】
 1. 双击运行 ArrowDeck.exe。程序常驻在系统托盘（右下角图标 ArrowDeck）。

@@ -39,7 +39,7 @@
 
 1. 从 Release 下载 `ArrowDeck-win-x64-v0.1.0-alpha.1.zip`（本地打包见下文构建说明）。
 2. 解压到任意位置（例如 `D:\Tools\ArrowDeck\`）。zip 内顶层目录为 `ArrowDeck/`，主程序为 `ArrowDeck/ArrowDeck.exe`。
-3. **保持整个文件夹完整**，双击 `ArrowDeck.exe`（不要只把 exe 单独拷走，它是依赖同目录程序集的 .NET 应用）。
+3. 解压出的 `ArrowDeck.exe` 为**自包含单文件**（已内嵌 .NET 运行时与依赖程序集），双击即可直接运行；建议保留同目录的 `LICENSE`、`THIRD-PARTY-NOTICES.md` 和 `README.txt` 以便随时查阅许可与使用说明。
 4. 包内为 **self-contained（自包含）** 构建，目标机器**无需单独安装 .NET Runtime**。同时附带 `LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt`。
 5. 程序支持**单实例运行**；重复双击图标只会唤出已有实例的设置窗口，不会重复注册键盘 Hook。
 
@@ -248,7 +248,8 @@ git log --oneline HEAD..upstream/master
 - **键盘注入安全**：软件模拟输入（带 `LLKHF_INJECTED` 标志，如某些远程控制/宏工具发来的模拟按键）会被有意忽略，防止其他软件自动化误触发启动器。
 - **支持的目标类型**：MVP 重点支持 `.exe` 与 `.lnk`；也兼容传入 URI 协议目标（如 `ms-settings:`，在编辑对话框手动输入）时走 `UseShellExecute=true` 启动。未专门实现 MSIX/UWP 包枚举界面（可通过开始菜单 `.lnk` 或快捷方式覆盖大部分需求）。
 - **托盘与系统主题**：托盘自定义菜单采用固定深色战术配色，在任何 Windows 主题下保持清晰可读。
-- **测试环境说明**：本机开发期间 CUA 应用授权弹窗无人值守超时，因此物理键盘在第三方记事本内的端到端输入（不按 F12 输入 `wasd`、按 F12 后输入序列）由核心状态机单元测试、Win32 真实 Hook 注册/注入过滤测试以及隔离进程内状态机集成测试覆盖；物理按键手工矩阵清单见 `docs/DEVELOPMENT.md`，建议在首次部署后由用户亲自按一遍确认手感。
+- **杀毒软件启发式误报（未签名二进制常见现象）**：本机安装的 Avast Antivirus 曾将新编译的未签名 `ArrowDeck.exe`（原生 apphost）误判为 `IDP.Generic` 并隔离（已核实隔离记录，属未签名键盘钩子程序的常见启发式误报，并非病毒）。请在杀毒软件中将 ArrowDeck 所在文件夹加入信任/例外（或将 exe 加入信任）。向杀软厂商提交误报样本也有助于改善识别率。代码与发布包本身不包含任何隐藏钩子或持久化后门。
+- **验证范围说明**：110 个自动化测试（含真实 Win32 Hook 注册/注销与 `SendInput` 注入过滤、真实 `.lnk` 解析、图标提取缓存、真实子进程启动、WPF 对话框冲突拦截）与多轮隔离环境下的真机进程集成测试均已实际执行并通过（详见 `docs/TEST-REPORT.md`）。需要物理键盘硬件输入的手工项（例如记事本内不按入口键输入 `wasd` 的观感确认、物理按 F12 后输入序列、独占全屏游戏实测）因模拟输入会被 `LLKHF_INJECTED` 安全规则过滤，留给用户按 `docs/DEVELOPMENT.md` 中的手工清单亲自验证。
 
 ## 11. 第三方代码与素材许可说明
 

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag name to create/release (e.g., v1.2.3). If empty, uses the ref name."
+        description: "Tag name to create/release (e.g., v0.1.0-alpha.1). If empty, uses the ref name."
         required: false
         type: string
 
@@ -32,13 +32,13 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: Restore
-        run: dotnet restore
+        run: dotnet restore "${{ github.workspace }}\Glyph.sln"
 
       - name: Build
-        run: dotnet build "${{ github.workspace }}\\Glyph.sln" -c ${{ env.CONFIGURATION }} --no-restore
+        run: dotnet build "${{ github.workspace }}\Glyph.sln" -c ${{ env.CONFIGURATION }} --no-restore
 
       - name: Test
-        run: dotnet test "${{ github.workspace }}" -c ${{ env.CONFIGURATION }} --no-build --verbosity normal
+        run: dotnet test "${{ github.workspace }}\Glyph.sln" -c ${{ env.CONFIGURATION }} --no-build --verbosity normal
 
   publish:
     runs-on: windows-latest
@@ -75,9 +75,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
 
-          $tag = $env:TAG
           $runtime = "${{ matrix.runtime }}"
-          $outDir = Join-Path "${{ github.workspace }}" "artifacts\\publish\\$runtime"
+          $outDir = Join-Path "${{ github.workspace }}" "artifacts\publish\$runtime"
+          if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
           dotnet publish "${{ env.PROJECT_PATH }}" -c "${{ env.CONFIGURATION }}" -r "$runtime" --self-contained true -o "$outDir" `
@@ -85,6 +85,7 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:IncludeAllContentForSelfExtract=true
 
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
           "PUBLISH_DIR=$outDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "RUNTIME=$runtime" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -94,18 +95,49 @@ jobs:
           $ErrorActionPreference = 'Stop'
 
           $tag = $env:TAG
-          $publishDir = $env:PUBLISH_DIR
           $runtime = $env:RUNTIME
+          $publishDir = $env:PUBLISH_DIR
+          $pkgRoot = Join-Path "${{ github.workspace }}" "artifacts\package-staging\$runtime"
+          $arrowDeckDir = Join-Path $pkgRoot "ArrowDeck"
+          if (Test-Path $pkgRoot) { Remove-Item $pkgRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $arrowDeckDir | Out-Null
 
-          $zipName = "Glyph-$runtime-$tag.zip"
-          $zipPath = Join-Path "${{ github.workspace }}" "artifacts\\$zipName"
+          Copy-Item -Path (Join-Path $publishDir '*') -Destination $arrowDeckDir -Recurse -Force
+          Get-ChildItem $arrowDeckDir -Filter "*.pdb" -File | Remove-Item -Force -ErrorAction SilentlyContinue
+          Copy-Item (Join-Path "${{ github.workspace }}" "LICENSE") (Join-Path $arrowDeckDir "LICENSE")
+          Copy-Item (Join-Path "${{ github.workspace }}" "THIRD-PARTY-NOTICES.md") (Join-Path $arrowDeckDir "THIRD-PARTY-NOTICES.md")
+          Copy-Item (Join-Path "${{ github.workspace }}" "packaging\release\README.txt") (Join-Path $arrowDeckDir "README.txt")
+
+          # Verify forbidden assets are not included
+          Get-ChildItem $arrowDeckDir -Recurse -Force | ForEach-Object {
+            if ($_.FullName -match 'local-only' -or $_.Name -match 'Stratagem_Arrow_') { throw "Forbidden asset staged: $($_.FullName)" }
+          }
+
+          $zipName = "ArrowDeck-$runtime-$tag.zip"
+          $zipPath = Join-Path "${{ github.workspace }}" "artifacts\$zipName"
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 
-          Compress-Archive -Path (Join-Path $publishDir '*') -DestinationPath $zipPath -Force
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $fs = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::Create)
+          try {
+            $archive = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+            try {
+              Get-ChildItem -Path $arrowDeckDir -Recurse -File | ForEach-Object {
+                $relative = $_.FullName.Substring($pkgRoot.Length).TrimStart('\').Replace('\', '/')
+                $entry = $archive.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
+                $srcStream = $_.OpenRead()
+                try {
+                  $dstStream = $entry.Open()
+                  try { $srcStream.CopyTo($dstStream) } finally { $dstStream.Dispose() }
+                } finally { $srcStream.Dispose() }
+              }
+            } finally { $archive.Dispose() }
+          } finally { $fs.Dispose() }
 
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $sumsName = "SHA256SUMS-$runtime.txt"
-          $sumsPath = Join-Path "${{ github.workspace }}" "artifacts\\$sumsName"
+          $sumsPath = Join-Path "${{ github.workspace }}" "artifacts\$sumsName"
           "$hash  $zipName" | Out-File -FilePath $sumsPath -Encoding ascii
 
           "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -114,7 +146,7 @@ jobs:
       - name: Upload publish artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: glyph-${{ matrix.runtime }}
+          name: arrowdeck-${{ matrix.runtime }}
           path: |
             ${{ env.ZIP_PATH }}
             ${{ env.SUMS_PATH }}
@@ -158,9 +190,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: ${{ env.TAG }}
+          name: ArrowDeck ${{ env.TAG }}
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') || contains(github.event.inputs.tag, '-beta') || contains(github.event.inputs.tag, '-rc') }}
+          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-rc') || contains(github.event.inputs.tag, '-beta') || contains(github.event.inputs.tag, '-alpha') || contains(github.event.inputs.tag, '-rc') }}
           files: |
-            artifacts/**/Glyph-*.zip
+            artifacts/**/ArrowDeck-*.zip
             ${{ env.COMBINED_SUMS }}
