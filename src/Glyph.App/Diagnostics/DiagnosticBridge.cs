@@ -441,7 +441,13 @@ public sealed class DiagnosticBridge : IDisposable
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
         Window? target = null;
-        if (string.Equals(which, "editDialog", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(which, "trayMenu", StringComparison.OrdinalIgnoreCase))
+        {
+            app.ShowTrayMenuForDiagnostics();
+            target = app.TrayMenuWindowForDiagnostics;
+            if (target is null) throw new InvalidOperationException("Tray menu not available");
+        }
+        else if (string.Equals(which, "editDialog", StringComparison.OrdinalIgnoreCase))
         {
             target = app.Windows.OfType<Window>().FirstOrDefault(w => Equals(w.Tag, "DiagEditDialog")) as Window;
             if (target is null) throw new InvalidOperationException("Edit dialog not open");
@@ -497,6 +503,11 @@ public sealed class DiagnosticBridge : IDisposable
         using (var fs = File.Open(path, FileMode.Create, FileAccess.Write))
         {
             encoder.Save(fs);
+        }
+
+        if (string.Equals(which, "trayMenu", StringComparison.OrdinalIgnoreCase))
+        {
+            target.Hide(); // don't leave tray popup open on user's screen after capturing
         }
 
         return new { width = pixelWidth, height = pixelHeight, path };

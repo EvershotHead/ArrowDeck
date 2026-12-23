@@ -176,7 +176,7 @@
                             </ComboBox>
 
                             <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="{Binding [LabelHudScreen], Source={StaticResource Loc}}" />
-                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="HudScreenCombo" Width="240" HorizontalAlignment="Left" Margin="0,5" Padding="8,5" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="HudScreenCombo" Width="290" HorizontalAlignment="Left" Margin="0,5" Padding="8,5" />
 
                             <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource FieldLabelStyle}" Text="{Binding [LabelHudSide], Source={StaticResource Loc}}" />
                             <ComboBox Grid.Row="2" Grid.Column="1" x:Name="HudSideCombo" Width="240" HorizontalAlignment="Left" Margin="0,5" Padding="8,5">

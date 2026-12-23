@@ -89,6 +89,9 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public void ShowMenuForDiagnostics() => ShowTrayMenu();
+    public TrayMenuWindow? MenuWindowForDiagnostics => _menuWindow;
+
     private void ShowTrayMenu()
     {
         System.Windows.Application.Current.Dispatcher.Invoke(() =>

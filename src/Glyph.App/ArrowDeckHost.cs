@@ -104,14 +104,36 @@ public sealed class ArrowDeckHost : IDisposable
             if (_disposed || _tickTimer is not null) return;
             _tickTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Input, (_, _) =>
             {
+                if (_controller.State != InputSessionState.Listening) return;
                 var tick = _adapter.FeedTick(DateTimeOffset.UtcNow);
                 ApplyEffectsOnUi(tick.Effects);
             }, app.Dispatcher);
-            _tickTimer.Start();
+            SyncTickTimer();
         }
 
         if (app.Dispatcher.CheckAccess()) CreateTimer();
         else app.Dispatcher.BeginInvoke((Action)CreateTimer);
+    }
+
+    /// <summary>
+    /// Timeout timer only runs during Listening with a non-empty buffer. In Idle it is completely stopped,
+    /// so idle state has zero periodic timer wake-ups (near-zero idle CPU usage).
+    /// </summary>
+    private void SyncTickTimer()
+    {
+        var app = System.Windows.Application.Current;
+        if (app is null) return;
+
+        void Apply()
+        {
+            if (_disposed || _tickTimer is null) return;
+            var shouldRun = _controller.State == InputSessionState.Listening && _controller.CurrentBuffer.Count > 0;
+            if (shouldRun && !_tickTimer.IsEnabled) _tickTimer.Start();
+            else if (!shouldRun && _tickTimer.IsEnabled) _tickTimer.Stop();
+        }
+
+        if (app.Dispatcher.CheckAccess()) Apply();
+        else app.Dispatcher.BeginInvoke((Action)Apply);
     }
 
     public void SetListening(bool listening)
@@ -122,6 +144,7 @@ public sealed class ArrowDeckHost : IDisposable
 
         ApplyEffectsOnUi(res.Effects);
         NotifyListeningTransitionIfNeeded();
+        SyncTickTimer();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -203,6 +226,7 @@ public sealed class ArrowDeckHost : IDisposable
         });
 
         NotifyListeningTransitionIfNeeded();
+        SyncTickTimer();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -235,6 +259,7 @@ public sealed class ArrowDeckHost : IDisposable
         var result = _adapter.FeedHookEvent(vkCode, isDown, flags, DateTimeOffset.UtcNow);
         LastDecisionSuppress = result.Suppress;
         ApplyEffectsOnUi(result.Effects);
+        SyncTickTimer();
         return new KeyDecision(result.Suppress, CurrentStateName, CurrentBuffer.ToArray());
     }
 

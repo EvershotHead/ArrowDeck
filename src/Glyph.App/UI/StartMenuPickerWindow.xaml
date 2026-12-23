@@ -6,6 +6,15 @@
         Height="620" Width="680"
         WindowStartupLocation="CenterOwner"
         ExtendsContentIntoTitleBar="True">
+    <Window.Resources>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#FF1C2430" />
+            <Setter Property="Foreground" Value="#FFF0F4F8" />
+            <Setter Property="BorderBrush" Value="#FF465363" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CaretBrush" Value="#FFFFFFFF" />
+        </Style>
+    </Window.Resources>
     <Grid Background="#FF141922">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -44,7 +53,7 @@
 
         <Border Grid.Row="3" BorderBrush="#FF2D3846" BorderThickness="0,1,0,0" Padding="18,10">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Width="100" Padding="10,6" Margin="0,0,10,0" Click="Ok_Click" Content="{Binding [ButtonOk], Source={StaticResource Loc}}" />
+                <Button Width="100" Padding="10,6" Margin="0,0,10,0" Click="Ok_Click" Background="#FF2E86D8" Foreground="#FFFFFFFF" FontWeight="SemiBold" BorderThickness="0" Content="{Binding [ButtonOk], Source={StaticResource Loc}}" />
                 <Button Width="100" Padding="10,6" IsCancel="True" Content="{Binding [ButtonCancel], Source={StaticResource Loc}}" />
             </StackPanel>
         </Border>

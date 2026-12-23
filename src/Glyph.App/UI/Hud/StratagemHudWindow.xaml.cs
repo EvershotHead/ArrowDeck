@@ -281,7 +281,7 @@ public partial class StratagemHudWindow : Window
             return;
         }
 
-        if (invalid is not null)
+        if (invalid is not null && _settings.ShowInputFeedback)
         {
             _vm.SetStatus(HudStatusKind.Error);
             SetStripArrows(invalid.InvalidBuffer, DirectionGlyphVisualState.Error);
@@ -292,7 +292,7 @@ public partial class StratagemHudWindow : Window
             return;
         }
 
-        if (timeout is not null)
+        if (timeout is not null && _settings.ShowInputFeedback)
         {
             _vm.SetStatus(HudStatusKind.Timeout);
             SetStripArrows(timeout.PreviousBuffer, DirectionGlyphVisualState.Dimmed);

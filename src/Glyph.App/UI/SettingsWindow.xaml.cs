@@ -77,6 +77,9 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         Localizer.Instance.PropertyChanged += (_, _) => Dispatcher.Invoke(() =>
         {
             if (!IsLoaded) return;
+            var selectedScreenTag = (HudScreenCombo.SelectedItem as ComboBoxItem)?.Tag;
+            PopulateMonitorsCombo();
+            SelectComboByTag(HudScreenCombo, selectedScreenTag);
             RefreshApplicationList(SelectedEntryId);
             UpdateHookStatusText();
             UpdateRecordingVisuals();

@@ -100,11 +100,11 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## 4. YamlDotNet (`YamlDotNet` 13.1.1)
+## 4. YamlDotNet（上游历史依赖，ArrowDeck 已移除，不随发布包分发）
 
 - 项目地址：https://github.com/aaubry/YamlDotNet
 - 许可证：MIT License（依据 NuGet 包内 `LICENSE.txt` 核实）
-- 说明：为上游 Glyph 保留的项目引用；ArrowDeck MVP 运行期不使用 YAML 键位映射。
+- 说明：上游 Glyph 使用 `YamlDotNet 13.1.1` 加载 YAML 键位映射。ArrowDeck 改为 JSON 应用/序列管理后，已在 `Glyph.App.csproj` 中移除该 `PackageReference` 与 YAML 加载代码；**ArrowDeck 运行目录与发布包不包含 `YamlDotNet.dll`**。以下声明保留作上游致谢记录。
 
 ```text
 Copyright (c) 2008, 2009, 2010, 2011, 2012, 2013, 2014 Antoine Aubry and contributors

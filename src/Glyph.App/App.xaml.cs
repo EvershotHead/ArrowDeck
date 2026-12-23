@@ -118,7 +118,7 @@ public partial class App : System.Windows.Application
 
         try { Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark); } catch { }
 
-        // Never initialize upstream ThemeManager here: it writes into %APPDATA%\Glyph.
+        // ArrowDeck uses only its own %APPDATA%\ArrowDeck repository (never %APPDATA%\Glyph).
         Repository = new ApplicationRepository();
         var settings = Repository.GetSettings();
         Localizer.Instance.SetLanguage(settings.Language);
@@ -237,13 +237,12 @@ public partial class App : System.Windows.Application
         UpdateTrayState();
     }
 
-    /// <summary>
-    /// Retained so unused upstream UI classes still compile; reloads ArrowDeck's own config repository.
-    /// </summary>
-    public void ReloadKeymaps()
+    public void ShowTrayMenuForDiagnostics()
     {
-        Repository?.LoadFromDisk();
+        _tray?.ShowMenuForDiagnostics();
     }
+
+    public TrayMenuWindow? TrayMenuWindowForDiagnostics => _tray?.MenuWindowForDiagnostics;
 
     private void LaunchApplicationEntry(ApplicationEntry entry)
     {

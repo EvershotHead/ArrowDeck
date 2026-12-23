@@ -3,13 +3,11 @@
   <ItemGroup>
     <ProjectReference Include="..\Glyph.Core\Glyph.Core.csproj" />
     <ProjectReference Include="..\Glyph.Win32\Glyph.Win32.csproj" />
-    <ProjectReference Include="..\Glyph.Actions\Glyph.Actions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="SharpVectors.Wpf" Version="1.8.5" />
     <PackageReference Include="WPF-UI" Version="4.2.0" />
-    <PackageReference Include="YamlDotNet" Version="13.1.1" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -1,34 +1,21 @@
 @echo off
-REM Quick helper to show Glyph log location and run the app
-
 setlocal enabledelayedexpansion
+chcp 65001 >nul
 
+echo ==========================================================
+echo   ArrowDeck - Four-Direction Launcher (dev runner)
+echo ==========================================================
 echo.
-echo ====== Glyph Launcher ======
+echo   Logs directory: %APPDATA%\ArrowDeck\logs
+echo   Default config: %APPDATA%\ArrowDeck\config.json
 echo.
-
-set "logdir=%APPDATA%\Glyph\logs"
-echo Logs will be written to:
-echo   %logdir%
-echo.
-
-if exist "%logdir%" (
-    echo Recent logs:
-    for /f "delims=" %%f in ('dir /b /o-d "%logdir%\*.log" 2^>nul') do (
-        echo   - %%f
-    )
-) else (
-    echo [Logs directory will be created on first run]
-)
-
-echo.
-echo Starting Glyph...
-echo   Press Ctrl+Shift+Space to activate the overlay
-echo   Type: r then c (Chrome) or r then n (Notepad)
-echo   Press Esc to cancel
+echo   Usage:
+echo     Press F12 to enter Listening mode, then W/A/S/D:
+echo       W = Up, A = Left, S = Down, D = Right
+echo     Esc or F12 again cancels. Backspace undoes last direction.
 echo.
 
-cd /d "%~dp0.."
+cd /d "%~dp0"
 dotnet build Glyph.sln -c Debug
 if errorlevel 1 (
     echo.
@@ -37,8 +24,12 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo.
-echo Launching Glyph detached (this window can be closed)...
-start "Glyph" "src\Glyph.App\bin\Debug\net8.0-windows\Glyph.App.exe"
+set "exePath=%~dp0src\Glyph.App\bin\Debug\net8.0-windows\ArrowDeck.exe"
+if not exist "%exePath%" (
+    echo Build output not found: %exePath%
+    pause
+    exit /b 1
+)
 
-pause
+echo Starting ArrowDeck detached...
+start "ArrowDeck" "%exePath%" --open-settings
