@@ -164,9 +164,10 @@ public partial class App : System.Windows.Application
         UpdateTrayState();
         ApplyRuntimeSettings(settings);
 
-        if (string.IsNullOrEmpty(_host.HookErrorMessage) == false)
+        var hookErrorForBalloon = _host.HookErrorMessage ?? _host.MouseHookErrorMessage;
+        if (!string.IsNullOrEmpty(hookErrorForBalloon))
         {
-            var msg = _host.HookErrorMessage!;
+            var msg = hookErrorForBalloon;
             Dispatcher.BeginInvoke(async () =>
             {
                 await Task.Delay(800);

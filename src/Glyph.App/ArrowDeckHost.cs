@@ -23,6 +23,7 @@ public sealed class InputEffectsEventArgs : EventArgs
 public sealed class ArrowDeckHost : IDisposable
 {
     private readonly KeyboardHook _keyboardHook;
+    private MouseHook? _mouseHook;
     private readonly ApplicationRepository _repository;
     private readonly DirectionInputController _controller;
     private readonly KeyboardHookAdapter _adapter;
@@ -33,6 +34,8 @@ public sealed class ArrowDeckHost : IDisposable
     public bool IsListening => _controller.State == InputSessionState.Listening;
     public bool IsHookRunning => _keyboardHook.IsRunning;
     public string? HookErrorMessage { get; private set; }
+    public bool IsMouseHookRunning => _mouseHook?.IsRunning ?? false;
+    public string? MouseHookErrorMessage { get; private set; }
 
     public string CurrentStateName => _controller.State.ToString();
     public IReadOnlyList<Direction> CurrentBuffer => _controller.CurrentBuffer;
@@ -84,6 +87,7 @@ public sealed class ArrowDeckHost : IDisposable
             Logger.Error("ArrowDeck keyboard hook failed to start", ex);
         }
 
+        SyncMouseHook();
         StartTimerOnUiThread();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -151,6 +155,7 @@ public sealed class ArrowDeckHost : IDisposable
     public void ApplySettings(ArrowDeckSettings settings)
     {
         _controller.Configure(settings);
+        SyncMouseHook();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -158,6 +163,89 @@ public sealed class ArrowDeckHost : IDisposable
     {
         try { _keyboardHook.Stop(); }
         catch (Exception ex) { Logger.Warning($"Error stopping keyboard hook: {ex.Message}"); }
+        try { _mouseHook?.Stop(); }
+        catch (Exception ex) { Logger.Warning($"Error stopping mouse hook: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// Installs WH_MOUSE_LL only when the activation key is a mouse side button (XButton1/XButton2);
+    /// otherwise disposes/uninstalls it so side buttons never incur a hook when not needed.
+    /// Must run on the UI thread (same thread with the message loop as KeyboardHook).
+    /// </summary>
+    public void SyncMouseHook()
+    {
+        if (_disposed) return;
+        var app = System.Windows.Application.Current;
+        if (app is not null && !app.Dispatcher.CheckAccess())
+        {
+            app.Dispatcher.BeginInvoke((Action)SyncMouseHook);
+            return;
+        }
+
+        bool needsMouseHook = ActivationKeyHelper.IsMouseSideButtonVk(_controller.ActivationVk);
+
+        if (needsMouseHook)
+        {
+            if (_mouseHook is not null && _mouseHook.IsRunning) return;
+            try
+            {
+                if (_mouseHook is null)
+                {
+                    _mouseHook = new MouseHook();
+                    _mouseHook.XButtonDown += OnMouseXButtonDown;
+                    _mouseHook.XButtonUp += OnMouseXButtonUp;
+                }
+                _mouseHook.Start();
+                MouseHookErrorMessage = null;
+                Logger.Info($"ArrowDeck mouse side-button hook started (activation VK=0x{_controller.ActivationVk:X2})");
+            }
+            catch (Exception ex)
+            {
+                MouseHookErrorMessage = ex.Message;
+                Logger.Error("ArrowDeck mouse side-button hook failed to start", ex);
+            }
+        }
+        else
+        {
+            DisposeMouseHook();
+        }
+    }
+
+    private void DisposeMouseHook()
+    {
+        if (_mouseHook is null) return;
+        try
+        {
+            _mouseHook.XButtonDown -= OnMouseXButtonDown;
+            _mouseHook.XButtonUp -= OnMouseXButtonUp;
+            _mouseHook.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Error disposing mouse hook: {ex.Message}");
+        }
+        finally
+        {
+            _mouseHook = null;
+            MouseHookErrorMessage = null;
+        }
+    }
+
+    private void OnMouseXButtonDown(object? sender, MouseHookEventArgs e)
+    {
+        // MouseHook already filtered LLMHF_INJECTED; pass flags=0 to avoid keyboard-specific LLKHF bit meanings.
+        var result = _adapter.FeedHookEvent(e.VkCode, isDown: true, flags: 0, timestamp: DateTimeOffset.UtcNow);
+        e.Suppress = result.Suppress;
+        LastDecisionSuppress = result.Suppress;
+        PostEffectsToDispatcher(result.Effects);
+    }
+
+    private void OnMouseXButtonUp(object? sender, MouseHookEventArgs e)
+    {
+        var result = _adapter.FeedHookEvent(e.VkCode, isDown: false, flags: 0, timestamp: DateTimeOffset.UtcNow);
+        e.Suppress = result.Suppress;
+        LastDecisionSuppress = result.Suppress;
+        PostEffectsToDispatcher(result.Effects);
     }
 
     private void OnHookKeyDown(object? sender, KeyboardHookEventArgs e)
@@ -283,6 +371,8 @@ public sealed class ArrowDeckHost : IDisposable
         {
             Logger.Warning($"Error disposing keyboard hook: {ex.Message}");
         }
+
+        DisposeMouseHook();
 
         if (_controller.State == InputSessionState.Listening)
         {

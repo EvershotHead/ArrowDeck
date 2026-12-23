@@ -142,12 +142,14 @@
 
                         <TextBlock Style="{StaticResource FieldLabelStyle}" Text="{Binding [LabelActivationKey], Source={StaticResource Loc}}" />
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBox x:Name="ActivationKeyBox" Width="140" Padding="8,6" VerticalContentAlignment="Center" />
+                            <TextBox x:Name="ActivationKeyBox" Width="140" Padding="8,6" VerticalContentAlignment="Center" TextChanged="ActivationKeyBox_TextChanged" />
                             <ui:Button x:Name="RecordKeyButton" Margin="10,0,0,0" Padding="12,6" Content="{Binding [BtnRecordKey], Source={StaticResource Loc}}" Click="RecordKey_Click" />
+                            <TextBlock x:Name="ActivationKeyFriendlyLabel" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="13" FontWeight="SemiBold" Foreground="#FFE8B840" TextWrapping="Wrap" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding [ActivationKeyHelp], Source={StaticResource Loc}}" />
-                        <TextBlock x:Name="ActivationKeyStatusText" FontSize="12" Foreground="#FFFF7B7B" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <TextBlock x:Name="HookStatusText" FontSize="12" Foreground="#FF7DD87A" Margin="0,0,0,12" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ActivationKeyStatusText" FontSize="12" Foreground="#FFFF7B7B" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <TextBlock x:Name="HookStatusText" FontSize="12" Foreground="#FF7DD87A" Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <TextBlock x:Name="MouseHookStatusText" FontSize="12" Foreground="#FF98A6B6" Margin="0,0,0,12" TextWrapping="Wrap" />
 
                         <WrapPanel Margin="0,4">
                             <CheckBox x:Name="HudVisibleCheck" Margin="0,4,28,4" FontSize="13" Content="{Binding [LabelHudVisible], Source={StaticResource Loc}}" />

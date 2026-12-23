@@ -1,3 +1,4 @@
+using ButtonBase = System.Windows.Controls.Primitives.ButtonBase;
 using ComboBox = System.Windows.Controls.ComboBox;
 using ComboBoxItem = System.Windows.Controls.ComboBoxItem;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -83,6 +84,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
             RefreshApplicationList(SelectedEntryId);
             UpdateHookStatusText();
             UpdateRecordingVisuals();
+            UpdateActivationKeyFriendlyLabel();
         });
         Repo.Changed += (_, _) => Dispatcher.Invoke(() =>
         {
@@ -104,6 +106,26 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
     private void SettingsWindow_Closed(object? sender, EventArgs e)
     {
         StopKeyRecording(apply: false);
+    }
+
+    private void ActivationKeyBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateActivationKeyFriendlyLabel();
+    }
+
+    private void UpdateActivationKeyFriendlyLabel()
+    {
+        if (ActivationKeyFriendlyLabel is null || ActivationKeyBox is null) return;
+        var text = ActivationKeyBox.Text.Trim();
+        if (ActivationKeyHelper.TryParse(text, out var vk) && ActivationKeyHelper.IsMouseSideButtonVk(vk))
+        {
+            ActivationKeyFriendlyLabel.Text = Localizer.Instance.Get(
+                vk == ActivationKeyHelper.VkXButton1 ? "MouseX1Friendly" : "MouseX2Friendly");
+        }
+        else
+        {
+            ActivationKeyFriendlyLabel.Text = string.Empty;
+        }
     }
 
     private void HookSliderLabels()
@@ -215,6 +237,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
             _suppressEvents = false;
         }
         UpdateRecordingVisuals();
+        UpdateActivationKeyFriendlyLabel();
     }
 
     private static void SelectComboByTag(ComboBox combo, object? tag)
@@ -278,7 +301,9 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 
     private void UpdateHookStatusText()
     {
-        var host = App.CurrentApp.Host;
+        var app = System.Windows.Application.Current as App;
+        if (app is null) return;
+        var host = app.Host;
         if (host is null) return;
         if (string.IsNullOrEmpty(host.HookErrorMessage))
         {
@@ -289,6 +314,22 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         {
             HookStatusText.Text = Localizer.Instance.Format("HookStatusFailed", host.HookErrorMessage);
             HookStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+        }
+
+        if (!string.IsNullOrEmpty(host.MouseHookErrorMessage))
+        {
+            MouseHookStatusText.Text = Localizer.Instance.Format("MouseHookStatusFailed", host.MouseHookErrorMessage);
+            MouseHookStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+        }
+        else if (host.IsMouseHookRunning)
+        {
+            MouseHookStatusText.Text = Localizer.Instance.Get("MouseHookStatusOk");
+            MouseHookStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x7D, 0xD8, 0x7A));
+        }
+        else
+        {
+            MouseHookStatusText.Text = Localizer.Instance.Get("MouseHookStatusNotNeeded");
+            MouseHookStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x98, 0xA6, 0xB6));
         }
     }
 
@@ -577,6 +618,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
     {
         _isRecordingKey = true;
         PreviewKeyDown += SettingsWindow_RecordPreviewKeyDown;
+        PreviewMouseDown += SettingsWindow_RecordPreviewMouseDown;
         UpdateRecordingVisuals();
     }
 
@@ -585,11 +627,57 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         if (!_isRecordingKey) return;
         _isRecordingKey = false;
         PreviewKeyDown -= SettingsWindow_RecordPreviewKeyDown;
+        PreviewMouseDown -= SettingsWindow_RecordPreviewMouseDown;
         if (!apply)
         {
             ActivationKeyStatusText.Text = string.Empty;
         }
         UpdateRecordingVisuals();
+    }
+
+    public bool IsRecordingActivationKey => _isRecordingKey;
+    public string ActivationKeyTextForTesting => ActivationKeyBox.Text;
+    public string ActivationKeyFriendlyText => ActivationKeyFriendlyLabel?.Text ?? string.Empty;
+    public ButtonBase RecordButtonForTesting => RecordKeyButton;
+    public void StartActivationKeyRecordingForTest() => StartKeyRecording();
+
+    /// <summary>
+    /// Records a mouse button while in activation-key recording mode.
+    /// Supports XButton1 (Back side button) and XButton2 (Forward side button).
+    /// Left/right/middle clicks are rejected with a hint (and keep recording active).
+    /// </summary>
+    public bool TryRecordMouseButton(MouseButton button)
+    {
+        if (!_isRecordingKey) return false;
+
+        int vk;
+        if (button == MouseButton.XButton1) vk = ActivationKeyHelper.VkXButton1;
+        else if (button == MouseButton.XButton2) vk = ActivationKeyHelper.VkXButton2;
+        else
+        {
+            ActivationKeyStatusText.Text = Localizer.Instance.Get("ErrActivationKeyReserved");
+            ActivationKeyStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7B, 0x7B));
+            return false;
+        }
+
+        ActivationKeyBox.Text = ActivationKeyHelper.ToDisplayName(vk);
+        StopKeyRecording(apply: false);
+        UpdateActivationKeyFriendlyLabel();
+        return true;
+    }
+
+    private void SettingsWindow_RecordPreviewMouseDown(object? sender, MouseButtonEventArgs e)
+    {
+        var src = e.OriginalSource as DependencyObject;
+        if (src is not null && FindVisualAncestor<ButtonBase>(src) == RecordKeyButton)
+        {
+            // Allow clicking the Record/Stop button itself to stop recording normally.
+            return;
+        }
+
+        TryRecordMouseButton(e.ChangedButton);
+        // Swallow left/right/middle clicks too during recording so user doesn't accidentally click other buttons.
+        e.Handled = true;
     }
 
     private void UpdateRecordingVisuals()
@@ -718,6 +806,10 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         }
 
         var startupOk = StartupManager.SetEnabled(candidate.StartWithWindows);
+        ActivationKeyBox.Text = ActivationKeyHelper.NormalizeName(candidate.ActivationKey);
+        UpdateActivationKeyFriendlyLabel();
+        UpdateHookStatusText();
+
         SaveStatusText.Text = startupOk
             ? Localizer.Instance.Get("SavedMessage")
             : Localizer.Instance.Get("SavedMessage") + " (" + Localizer.Instance.Get("LabelStartWithWindows") + ": !)";

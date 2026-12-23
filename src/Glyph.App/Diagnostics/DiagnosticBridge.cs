@@ -207,6 +207,8 @@ public sealed class DiagnosticBridge : IDisposable
                     language = Localizer.Instance.CurrentLanguage,
                     hookRunning = app.Host?.IsHookRunning ?? false,
                     hookError = app.Host?.HookErrorMessage,
+                    mouseHookRunning = app.Host?.IsMouseHookRunning ?? false,
+                    mouseHookError = app.Host?.MouseHookErrorMessage,
                     listening = app.Host?.IsListening ?? false,
                     inputState = app.Host?.CurrentStateName ?? "Idle",
                     buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
@@ -267,6 +269,35 @@ public sealed class DiagnosticBridge : IDisposable
                     buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
                     effects = app.Host?.LastEffectNames ?? Array.Empty<string>()
                 });
+            }
+
+            case "startRecording":
+            {
+                var app = _appAccessor();
+                var info = await app.Dispatcher.InvokeAsync(() =>
+                {
+                    app.OpenSettings(1);
+                    var win = app.Windows.OfType<Glyph.App.UI.SettingsWindow>().First();
+                    win.StartActivationKeyRecordingForTest();
+                    return new { recording = win.IsRecordingActivationKey, keyText = win.ActivationKeyTextForTesting };
+                }).Task.ConfigureAwait(false);
+                return OkJson(info);
+            }
+
+            case "recordMouseButton":
+            {
+                var app = _appAccessor();
+                var btnName = root.GetProperty("button").GetString() ?? string.Empty;
+                if (!Enum.TryParse<System.Windows.Input.MouseButton>(btnName, ignoreCase: true, out var mb))
+                    return ErrorJson($"Unknown mouse button '{btnName}'");
+                var info = await app.Dispatcher.InvokeAsync(() =>
+                {
+                    var win = app.Windows.OfType<Glyph.App.UI.SettingsWindow>().FirstOrDefault();
+                    if (win is null) return new { accepted = false, recording = false, keyText = "", friendly = "", error = "Settings window not open" };
+                    var accepted = win.TryRecordMouseButton(mb);
+                    return new { accepted, recording = win.IsRecordingActivationKey, keyText = win.ActivationKeyTextForTesting, friendly = win.ActivationKeyFriendlyText, error = "" };
+                }).Task.ConfigureAwait(false);
+                return OkJson(info);
             }
 
             case "saveSettings":

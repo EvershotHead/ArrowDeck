@@ -1,24 +1,33 @@
 namespace ArrowDeck.Core;
 
 /// <summary>
-/// Parses and validates the single activation key (default F12).
+/// Parses and validates the single activation key (default F12; supports keyboard keys and mouse side buttons XButton1/XButton2).
 /// Reserved keys (W/A/S/D, Esc, Backspace, Space and Ctrl/Alt/Shift/Win modifiers) cannot be activation keys
 /// so they never conflict with direction input, cancel/undo controls or normal typing.
+/// Mouse side buttons use virtual key codes 0x05 (XButton1, Back) and 0x06 (XButton2, Forward).
 /// </summary>
 public static class ActivationKeyHelper
 {
     public const string DefaultActivationKeyName = "F12";
     public const int DefaultActivationVk = 0x7B; // VK_F12
 
+    public const int VkXButton1 = 0x05;
+    public const int VkXButton2 = 0x06;
+
     private const int VkEscape = 0x1B;
     private const int VkBackspace = 0x08;
     private const int VkSpace = 0x20;
+
+    public static bool IsMouseSideButtonVk(int vk) => vk is VkXButton1 or VkXButton2;
 
     public static bool IsAllowedActivationVk(int vk)
     {
         if (vk <= 0 || vk > 0xFE) return false;
         if (DirectionKeyMap.IsDirectionKey(vk)) return false; // W / A / S / D
         if (vk == VkEscape || vk == VkBackspace || vk == VkSpace) return false;
+
+        // Left/right/middle mouse buttons are standard UI clicks and must not become global activation hooks.
+        if (vk == 0x01 || vk == 0x02 || vk == 0x04) return false;
 
         // Reject Ctrl / Shift / Alt / Win and their left/right variants.
         if (vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B || vk == 0x5C) return false;
@@ -33,6 +42,19 @@ public static class ActivationKeyHelper
         if (string.IsNullOrWhiteSpace(text)) return false;
 
         var t = text.Trim();
+
+        // Mouse side button names and friendly aliases (canonical storage: MouseX1 / MouseX2).
+        if (IsMouseX1Name(t))
+        {
+            vkCode = VkXButton1;
+            return true;
+        }
+        if (IsMouseX2Name(t))
+        {
+            vkCode = VkXButton2;
+            return true;
+        }
+
         if (t.StartsWith("VK_", StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(t.Substring(3), System.Globalization.NumberStyles.HexNumber, null, out var hexVk) &&
             IsAllowedActivationVk(hexVk))
@@ -98,6 +120,9 @@ public static class ActivationKeyHelper
 
     public static string ToDisplayName(int vkCode)
     {
+        if (vkCode == VkXButton1) return "MouseX1";
+        if (vkCode == VkXButton2) return "MouseX2";
+
         if (vkCode is >= 0x70 and <= 0x87)
         {
             return "F" + (vkCode - 0x70 + 1);
@@ -135,4 +160,22 @@ public static class ActivationKeyHelper
 
     public static string NormalizeName(string? name) =>
         TryParse(name, out var vk) ? ToDisplayName(vk) : DefaultActivationKeyName;
+
+    private static bool IsMouseX1Name(string t) =>
+        string.Equals(t, "MouseX1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "XButton1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "XButton 1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "X1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "鼠标侧键1", StringComparison.Ordinal) ||
+        string.Equals(t, "鼠标侧键 1", StringComparison.Ordinal) ||
+        string.Equals(t, "后退侧键", StringComparison.Ordinal);
+
+    private static bool IsMouseX2Name(string t) =>
+        string.Equals(t, "MouseX2", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "XButton2", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "XButton 2", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "X2", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(t, "鼠标侧键2", StringComparison.Ordinal) ||
+        string.Equals(t, "鼠标侧键 2", StringComparison.Ordinal) ||
+        string.Equals(t, "前进侧键", StringComparison.Ordinal);
 }
