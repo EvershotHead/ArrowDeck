@@ -152,13 +152,16 @@ public partial class App : System.Windows.Application
 
         Repository.Changed += (_, _) =>
         {
-            Dispatcher.BeginInvoke(() =>
+            void ApplyChangeOnUi()
             {
                 if (_exiting) return;
                 var s = Repository.GetSettings();
                 _hudWindow?.RefreshApplications(Repository.GetApplications());
                 ApplyRuntimeSettings(s);
-            });
+            }
+
+            if (Dispatcher.CheckAccess()) ApplyChangeOnUi();
+            else Dispatcher.BeginInvoke(ApplyChangeOnUi);
         };
 
         UpdateTrayState();

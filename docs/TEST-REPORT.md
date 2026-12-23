@@ -20,11 +20,11 @@ dotnet test Glyph.sln -c Release --no-build
 
 | 测试项目 | 目标框架 | 测试数 | 通过 | 失败 | 跳过 |
 |---|---|---|---|---|---|
-| `tests/Glyph.Core.Tests` | `net8.0` | **95** | 95 | 0 | 0 |
-| `tests/ArrowDeck.WinTests` | `net8.0-windows` | **15** | 15 | 0 | 0 |
-| **合计** | | **110** | **110** | **0** | **0** |
+| `tests/Glyph.Core.Tests` | `net8.0` | **109** | 109 | 0 | 0 |
+| `tests/ArrowDeck.WinTests` | `net8.0-windows` | **17** | 17 | 0 | 0 |
+| **合计** | | **126** | **126** | **0** | **0** |
 
-其中 `Glyph.Core.Tests` 的 95 个包含：
+其中 `Glyph.Core.Tests` 的 109 个包含（含新增鼠标侧键入口与配置持久化测试）：
 - **上游原有测试 9 个**（全部保留并通过；仅将测试源码里过时的属性名 `.NextAction` 机械同步为上游现有的 `.Action` 并把测试项目加入 `Glyph.sln`，修复了上游基线无法编译测试的问题）。
 - ArrowDeck 新增单元测试 **86 个**，覆盖：
   - `Direction` 与 `W/A/S/D` 唯一映射（W→Up、A→Left、S→Down、D→Right；物理方向键、数字、Q/E、Esc、Backspace、F12 均不能映射为方向）；
@@ -35,7 +35,7 @@ dotnet test Glyph.sln -c Release --no-build
   - 输入状态机（Idle 全放行 WASD；F12 进入 Listening 吞 DOWN 与配对 UP；Ctrl+F12 组合放行不触发；自定义入口键 F9；Listening 内 WASD 吞键不入前台；Shift+W 仍为 Up、Ctrl+W/Alt+S 组合放行不追加；非方向键不追加不拦截；长按 W repeat ×10 只追加一次且持续吞 repeat；**先按 W 再按 F12 的孤儿 keyup 放行防卡键** 与 **Listening 内按 W 后按 Esc 再松开 W 的 keyup 仍吞防孤儿事件**；Esc 取消、再按入口键退出、Backspace 撤销与空缓冲不退出；超时清空保持 Listening 且只触发一次；错误清空保持 Listening 且无需重按 F12 即可立即重输有效序列；ExactMatch 只触发一次后立刻回 Idle 后续 WASD 直达新启动应用；`AutoExitOnSuccess=false` 保持 Listening；3 位序列立即匹配无消歧延迟；禁用应用序列无法启动；注入事件在 Idle 和 Listening 下均完全忽略；`ModifierStateTracker` 忽略注入修饰键变化）；
   - 配置仓库（JSON 保存读取、方向序列化为 `"Up"` 等字符串、`schemaVersion`、缺失字段默认值、损坏 JSON 自动备份恢复、更高 schemaVersion 备份、重命名保持 Guid 与序列不变、排序/启停/删除持久化、失败修改不碰磁盘、坏入口键设置拒绝保存）。
 
-`ArrowDeck.WinTests` 的 15 个包含：
+`ArrowDeck.WinTests` 的 17 个新增包含鼠标 Hook 解码与真实 `WH_MOUSE_LL` 挂载/卸载生命周期测试（2 个），其余包含：
 - `KeyboardHookAdapter` 修饰键组合与注入标志适配（2 个）；
 - **真实 Win32 `WH_KEYBOARD_LL` Hook 注册、`SendInput` 注入 F24 过滤（`LLKHF_INJECTED` 在操作系统钩子层被忽略，`observed` 中 0 个 `0x87`）、Stop 后无回调**（1 个）；
 - `.lnk` 快捷方式写入读取往返（含参数、工作目录、IconLocation 与图标索引）及缺失文件不抛异常（2 个）；
@@ -81,18 +81,20 @@ dotnet test Glyph.sln -c Release --no-build
 | 配置持久化与升级不覆盖 | 正常关闭后再次启动同一配置目录实例：应用数量、`Guid Id`、名称、序列、`enabled`、`sortOrder` 与关闭前完全一致（发布包自包含 exe 重启亦验证 `preserved=True`） |
 | 多锚点与超界回退 | `LeftTop` `(30, 36)`、`LeftBottom`、`RightBottom` 位置精确；`hudScreen=999`（不存在显示器）配合 `-9999` 偏移自动回退主屏并夹取在可见工作区 `(6, 6)`；`hudScale=1.3` 放大后右边缘仍在屏幕内 |
 | 空闲 CPU | 已优化为仅 `Listening` 且 buffer 非空时才启用 100ms 超时计时器，Idle 完全无定时器唤醒、无每帧重绘；5 秒窗口实测进程累计 CPU 时间增量为 `78.125 ms`（约 `1.56%` 单核均值，Windows 计时量子粒度计数），无明显持续负载 |
+| **鼠标侧键入口与动态鼠标钩子** | 默认 `F12` 时 `ping.mouseHookRunning=false`（不挂鼠标钩子）；`saveSettings` 切到 `MouseX1` 后 `mouseHookRunning=true` 且写入 `config.json`；模拟 X1（`vk=5`）在 Idle 按下返回 `Suppress=true` 并进入 `Listening`（抬起也吞），非入口侧键 X2 放行（`Suppress=false`），再按 X1 回 `Idle`；录制流程测试：点左键 `accepted=false` 保持录制，按 `XButton2` 后 `keyText="MouseX2"`、`friendly='鼠标侧键 2（前进键 XButton2）'`；改回 `F12` 后 `mouseHookRunning=false` 自动卸载。另在单元测试中验证 `SendInput` 层面未向 OS 发送任何鼠标侧键避免误触浏览器后退（采用纯解码器 + 真实 Hook 挂载生命周期验证） |
+| **CUA 真实界面与物理鼠标侧键验证** | 用户在 DSH 聊天卡片批准 CUA 访问 ArrowDeck 后，实测：① 通过无障碍树读取五个中文标签页与按钮；② 用 `invoke` 依次点击“行为”“应用管理”“指令面板”标签页，`selected=true` 正确切换；③ 点击“录制按键”后按钮文字变为“停止录制”、提示变为“请按键盘按键或鼠标侧键（Esc 取消）…”；④ **用户亲手按下物理鼠标前进侧键（XButton2）**，CUA 读取输入框值为 `"MouseX2"`、友好标签显示 `"鼠标侧键 2（前进键 XButton2）"`、按钮恢复为 `"录制按键"`；⑤ 用 CUA 点击“保存并应用”后，运行配置 `activationKey="MouseX2"`、`mouseHookRunning=true` 立即生效，再次输入 X2 能触发 `Listening` 并吞键。另顺手修复了两处小 UI 同步问题（保存后状态文字同步刷新、原生窗口 `Title` 随语言显示中文） |
 
 ## 3. 打包与发布包验证（已实际执行）
 
 执行 `scripts/publish.ps1`（参数与上游 `release.yml` 保持一致：`--self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true`）：
 
 - `artifacts/ArrowDeck-win-x64-v0.1.0-alpha.1.zip`（约 65.64 MB）：
-  - 解压后顶层 `ArrowDeck/` 目录，仅含 4 个文件：`ArrowDeck.exe`（170,763,849 字节单文件自包含程序）、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt`；
+  - 解压后顶层 `ArrowDeck/` 目录，仅含 4 个文件：`ArrowDeck.exe`（170,774,601 字节单文件自包含程序）、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt`；
   - **直接运行解压出的 `ArrowDeck.exe` 实测通过**（自包含无需本机 .NET Runtime）：Hook 正常、HUD 正常、添加应用正常、序列触发启动真实脚本成功、配置重启保留、优雅退出正常；
-  - SHA256：`4ef4e1c71d9e4a9a1046c9280c838b6ed6588a8736eb87f117209762f5fe9fd9`。
+  - SHA256：`2bddff7c7691b8fee61fb6c58c24e8900dee7687d8eb57b13ac84485ce9ec557`。
 - `artifacts/ArrowDeck-win-arm64-v0.1.0-alpha.1.zip`（约 61.64 MB）：
   - 交叉编译发布与打包成功，许可与说明文件与哈希已验证；**未在 ARM64 设备上运行**（本机为 x64）。
-  - SHA256：`d0c73ef30f352c084f7242e962612e02ff8361d5de0958c248d4af7c4116ec5c`。
+  - SHA256：`0c63c20bda22d1f12c83fba420a9f8005902c5849ca0fa823933e025cafdf73d`。
 - 两个 zip 均经脚本与人工复查：不含 `assets/local-only/`、不含任何 `.svg`（故绝无 Helldivers Wiki 箭头）、不含 `YamlDotNet.dll` 与 `Glyph.Actions.dll`、包含上游 MIT `LICENSE` 和第三方 BSD-3-Clause/MIT 完整声明 `THIRD-PARTY-NOTICES.md`。
 
 ## 4. 杀毒软件误报事件记录（已定位并由用户解决）
@@ -107,11 +109,11 @@ dotnet test Glyph.sln -c Release --no-build
 
 1. **物理键盘硬件输入手工矩阵**（需要真人按键，因为 `SendInput` 模拟键带 `LLKHF_INJECTED` 标志，按需求被 ArrowDeck 有意忽略）：
    - 不按 F12 在记事本/浏览器中敲 `wasd` 的观感确认；
-   - 物理按 F12 后再敲 WASD 序列（确认硬件链路 100% 触发 Hook 拦截，尽管我们已验证 Hook 安装与回调边界逻辑）；
+   - 物理按 F12 后再敲 WASD 序列（确认键盘硬件链路 100% 触发 Hook 拦截；鼠标侧键物理录制已确认，侧键硬件全链路通过鼠标钩子可同理由用户顺手按一下确认）；
    - 强杀进程后用物理键盘在记事本输入确认无残留；
    - 入口键录制框中用物理键盘按新键。
    - 清单见 `docs/DEVELOPMENT.md` 第 7 节，预计用户 1 分钟即可完成。
-2. **CUA 自动鼠标点击验证**：曾两次请求 CUA 访问 ArrowDeck / Explorer，DSH 授权卡片在等待期内未被点击（`APP_ACCESS_TIMED_OUT`）。按 CUA 规则未自动重试、未改白名单。因此“鼠标拖拽行排序”与“从开始菜单选择器窗口点击多选”的真实鼠标手势交互未由自动化鼠标点击执行（底层 `MoveApplication` 重排序方法与仓库逻辑已有单元测试覆盖，按钮点击事件逻辑已在代码与对话框测试中覆盖）。
+2. **CUA 自动鼠标点击验证（部分已完成）**：ArrowDeck 设置窗口已通过 CUA `invoke` 验证了标签页切换、录制按钮点击、“保存并应用”保存以及真实物理鼠标侧键录制；**鼠标拖拽行排序**与“从开始菜单选择器窗口点击多选”的真实拖拽/多选手势未用 CUA 拖拽执行（底层 `MoveApplication` 重排序与批量添加仓库逻辑已有测试覆盖，且用户本人已手动在正式设置中添加了 Edge / WPS / Prism Launcher 多个应用）。
 3. **多显示器物理热插拔与 125% DPI 实测**：本机仅一台显示器在线（150% DPI，`AppliedDPI=144`，150% 下渲染与清晰度已实测）。显示器 999 索引越界回退与超界夹取已在运行时验证，125% 缩放与拔插瞬间行为未在物理双屏环境实测。
 4. **独占全屏游戏、UAC 安全桌面、管理员权限前台应用场景**：未启动游戏或触发 UAC 弹窗实测（README 已注明该已知限制）。
 5. **`win-arm64` 真机运行**：交叉编译通过，但未在 Windows ARM64 硬件上运行。

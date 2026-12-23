@@ -85,6 +85,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
             UpdateHookStatusText();
             UpdateRecordingVisuals();
             UpdateActivationKeyFriendlyLabel();
+            Title = Localizer.Instance.Get("SettingsWindowTitle");
         });
         Repo.Changed += (_, _) => Dispatcher.Invoke(() =>
         {
@@ -96,6 +97,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
 
     private void SettingsWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        Title = Localizer.Instance.Get("SettingsWindowTitle");
         PopulateMonitorsCombo();
         LoadSettingsToUi();
         RefreshApplicationList(null);
@@ -227,6 +229,7 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
                 pair.Item2.Text = pair.Item1.TickFrequency is >= 0.01 and < 0.1 ? pair.Item1.Value.ToString("0.00") : pair.Item1.Value.ToString("0.#");
             }
 
+            Title = Localizer.Instance.Get("SettingsWindowTitle");
             var version = typeof(SettingsWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
                           ?? typeof(SettingsWindow).Assembly.GetName().Version?.ToString()
                           ?? "0.1.0";

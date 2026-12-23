@@ -68,7 +68,7 @@ dotnet run --project src/Glyph.App/Glyph.App.csproj -c Debug
 
 | `cmd` | 主要参数 | 用途 |
 |---|---|---|
-| `ping` | 无 | 返回 Hook 状态/错误、输入状态、当前 buffer、最近效果、设置、应用列表、HUD 可见性/位置/状态/行数/`WS_EX_NOACTIVATE` 样式、当前前台窗口句柄 |
+| `ping` | 无 | 返回键盘/鼠标 Hook 状态与错误（`hookRunning`、`hookError`、`mouseHookRunning`、`mouseHookError`）、输入状态、当前 buffer、最近效果、设置、应用列表、HUD 可见性/位置/状态/行数/`WS_EX_NOACTIVATE` 样式、当前前台窗口句柄 |
 | `key` | `vk`, `isDown`, `injected` | 通过 `ProcessExternalKeyForTest` 送入与真实 Hook **完全相同的 `KeyboardHookAdapter`** 入口（`injected=true` 时设置 `LLKHF_INJECTED` 测试过滤）并同步在 UI 线程处理效果，返回 `suppress`、`state`、`buffer`、`effects` |
 | `tick` | 无 | 触发超时检查（用于超时状态测试） |
 | `saveSettings` | `settings` | 调用 `Repository.SaveSettings` 并立即应用到运行时/HUD |
@@ -76,6 +76,8 @@ dotnet run --project src/Glyph.App/Glyph.App.csproj -c Debug
 | `addApplication` / `updateApplication` / `removeApplication` | 字段同 `ApplicationEntry` | 直接对仓库 CRUD 做进程内验证 |
 | `setEnabled` | `id`, `enabled` | 测试启用冲突拦截 |
 | `openSettings` | `tab`（可选） | 打开中文设置窗口并切到指定标签页 |
+| `startRecording` | 无 | 打开设置“指令面板”页并开始录制入口键，返回 `recording` 状态 |
+| `recordMouseButton` | `button`（`XButton1`/`XButton2`/`Left`/`Middle`/`Right`） | 对真实 `SettingsWindow` 调用 `TryRecordMouseButton` 测试录制逻辑，返回 `accepted`/`recording`/`keyText`/`friendly` |
 | `openEditDialog` | `id` 或 `targetPath`（可选） | 非模态打开编辑对话框并标记 `Tag="DiagEditDialog"` 以便截图 |
 | `captureWindow` | `window` (`"hud"` / `"settings"` / `"editDialog"` / `"trayMenu"`)，`path`（`.png`），`mode`（settings 时指定 tab 索引） | 在进程内用 `RenderTargetBitmap` 导出真实窗口当前视觉树 PNG（实色底合成以避免 alpha 棋盘格），托盘菜单截图后自动收起 |
 | `shutdown` | 无 | **先写完响应并关闭管道**，再调用 `Application.Shutdown()` 走完整 `OnExit`（验证 Hook 释放） |
@@ -100,7 +102,7 @@ Start-Sleep -Seconds 3
 - **入口键解析与保留键校验**：`ActivationKeyHelper.cs`。
 - **序列规则**：`SequenceValidator.cs`（3–6 位、无前缀/重复、启用状态判定）、`SequenceGenerator.cs`（确定性排序、长度优先 4、全同向低优先级）、`SequenceMatcher.cs`（仅匹配启用应用）。
 - **输入状态机**：`src/Glyph.Core/Input/DirectionInputController.cs`（纯内存无 UI/无 IO，维护 `_downKeys` 与 `_suppressedDownKeys` 配对）。修饰键跟踪在 `ModifierStateTracker.cs`。
-- **Hook 适配**：`src/Glyph.App/Input/KeyboardHookAdapter.cs` 与 `ArrowDeckHost.cs`（Hook 回调只计算 `Suppress` 并 `Dispatcher.BeginInvoke` 投递效果；UI 效果处理与 `ApplicationLaunchRequested` 在 UI 线程触发，真正 `Process.Start` 在 `Task.Run` 后台线程执行）。
+- **Hook 适配**：`src/Glyph.App/Input/KeyboardHookAdapter.cs` 与 `ArrowDeckHost.cs`（Hook 回调只计算 `Suppress` 并 `Dispatcher.BeginInvoke` 投递效果；UI 效果处理与 `ApplicationLaunchRequested` 在 UI 线程触发，真正 `Process.Start` 在 `Task.Run` 后台线程执行）。键盘入口用 `Glyph.Win32.Hooks.KeyboardHook`（`WH_KEYBOARD_LL`）；当入口键为鼠标侧键 `MouseX1`/`MouseX2`（VK `0x05`/`0x06`）时 `ArrowDeckHost.SyncMouseHook()` 动态挂载 `Glyph.Win32.Hooks.MouseHook`（`WH_MOUSE_LL`，过滤 `LLMHF_INJECTED`），改回键盘键自动卸载。
 - **HUD**：`UI/Hud/StratagemHudWindow.xaml(.cs)` + `HudViewModel.cs` + `UI/Common/DirectionGlyph.xaml`（内置原创 `DirectionGlyphs` 矢量几何或用户本地 SVG）。行视图模型在列表不变时原位更新属性，不在每次按键时重建集合容器。
 - **图标与快捷方式**：`ShellIconProvider.cs`（`IShellItemImageFactory` -> `SHGetFileInfo` 兜底、`ConcurrentDictionary<string, Lazy<ImageSource>>` 单次提取缓存 + PNG 磁盘缓存、图标顺序加载避免 Shell COM 并发问题）与 `ShellLinkReader.cs`（通过 `WScript.Shell` `IDispatch` `InvokeMember` 读写 `.lnk`，避免手排 COM v-table）。
 - **本地化**：`Localization/Strings.zhCN.json` 与 `Strings.enUS.json`（通过 csproj `LogicalName` 固定内嵌到主程序集，避免 `.zh-CN` 文件名被 MSBuild `AssignCulture` 拆成卫星程序集冲突）。**新增任何用户可见文本必须同时加进这两个 JSON 并保持键集合一致**，禁止在代码里硬编码中文 UI 文本。
