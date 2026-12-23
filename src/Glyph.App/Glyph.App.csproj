@@ -1,52 +1,50 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\Glyph.Core\Glyph.Core.csproj" />
     <ProjectReference Include="..\Glyph.Win32\Glyph.Win32.csproj" />
-    <ProjectReference Include="..\Glyph.Actions\Glyph.Actions.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="SharpVectors.Wpf" Version="1.8.5" />
     <PackageReference Include="WPF-UI" Version="4.2.0" />
-    <PackageReference Include="YamlDotNet" Version="13.1.1" />
   </ItemGroup>
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>ArrowDeck</AssemblyName>
+    <RootNamespace>ArrowDeck</RootNamespace>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>0.3.0</Version>
-  </PropertyGroup>
-
-  <PropertyGroup>
-    <!-- Use the repository root assets/LogoBlack.ico as the application icon -->
-    <ApplicationIcon>..\..\assets\LogoBlack.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <InformationalVersion>0.1.0-alpha.1</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>ArrowDeck</Product>
+    <Description>ArrowDeck - WASD four-direction Helldivers-inspired HUD launcher (based on Glyph, MIT)</Description>
+    <Company>ArrowDeck Contributors</Company>
+    <Copyright>MIT; based on Glyph Copyright (c) 2026 Nathan Espejo</Copyright>
+    <ApplicationIcon>..\..\assets\app\ArrowDeck.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Ensure the .ico files are copied to the output so runtime code can load them for the tray icon -->
-    <None Include="..\..\assets\LogoBlack.ico">
+    <!-- Original ArrowDeck icon copied for tray loading and embedded for pack:// window icons -->
+    <None Include="..\..\assets\app\ArrowDeck.ico">
+      <Link>ArrowDeck.ico</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="..\..\assets\LogoWhite.ico">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <Resource Include="..\..\assets\LogoTextWhite.svg" Link="Assets\LogoTextWhite.svg" />
-    <Resource Include="..\..\assets\LogoTextBlack.svg" Link="Assets\LogoTextBlack.svg" />
+    <Resource Include="..\..\assets\app\ArrowDeck.ico" Link="Assets\ArrowDeck.ico" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Embed the default keymaps so the app can write a default on first-run for published builds -->
-    <EmbeddedResource Include="Config\default_keymaps.yaml" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Embed built-in themes (JSON) so first-run can extract them into %APPDATA%\Glyph\themes -->
-    <EmbeddedResource Include="Overlay\ThemesJson\*.json" />
+    <!-- Localization dictionaries (embedded JSON in main assembly, explicit LogicalName avoids culture satellite split) -->
+    <None Remove="Localization\*.json" />
+    <EmbeddedResource Include="Localization\Strings.zhCN.json" LogicalName="Localization.Strings.zh-CN.json" />
+    <EmbeddedResource Include="Localization\Strings.enUS.json" LogicalName="Localization.Strings.en-US.json" />
   </ItemGroup>
 
 </Project>

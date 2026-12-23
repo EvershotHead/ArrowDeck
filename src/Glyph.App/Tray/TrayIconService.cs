@@ -4,12 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 
-using Glyph.App.Overlay.Theming;
-using Glyph.App.UI;
-using Glyph.App.Startup;
-using Glyph.App.Config;
 using Glyph.Core.Logging;
-using Glyph.App;
 
 namespace Glyph.App.Tray;
 
@@ -18,18 +13,27 @@ public sealed class TrayIconService : IDisposable
     private readonly System.Windows.Forms.NotifyIcon _notifyIcon;
     private TrayMenuWindow? _menuWindow;
 
+    private bool _hudVisible = true;
+    private bool _isListening;
+    private bool _startupEnabled;
+
+    public Action? OpenGuiAction { get; set; }
+    public Action? ToggleHudAction { get; set; }
+    public Action? ToggleListeningAction { get; set; }
+    public Action<bool>? ToggleStartupAction { get; set; }
+    public Action? AboutAction { get; set; }
+
     public TrayIconService()
     {
-        // Must be created on the WPF UI thread.
         _notifyIcon = new System.Windows.Forms.NotifyIcon
         {
-            Text = "Glyph",
+            Text = "ArrowDeck",
             Visible = false,
             Icon = LoadAppIcon() ?? SystemIcons.Application,
             ContextMenuStrip = null
         };
 
-        _notifyIcon.DoubleClick += (_, _) => OpenGui();
+        _notifyIcon.DoubleClick += (_, _) => OpenGuiAction?.Invoke();
         _notifyIcon.MouseUp += (_, e) =>
         {
             if (e.Button == System.Windows.Forms.MouseButtons.Right)
@@ -42,7 +46,33 @@ public sealed class TrayIconService : IDisposable
     public void Start()
     {
         _notifyIcon.Visible = true;
-        Logger.Info("Tray icon started");
+        Logger.Info("ArrowDeck tray icon started");
+    }
+
+    public void UpdateState(bool hudVisible, bool isListening, bool startupEnabled)
+    {
+        _hudVisible = hudVisible;
+        _isListening = isListening;
+        _startupEnabled = startupEnabled;
+        if (_menuWindow is not null)
+        {
+            _menuWindow.Dispatcher.Invoke(() => _menuWindow.UpdateState(hudVisible, isListening, startupEnabled));
+        }
+    }
+
+    public void ShowBalloonTip(string title, string message, System.Windows.Forms.ToolTipIcon icon = System.Windows.Forms.ToolTipIcon.Info)
+    {
+        try
+        {
+            _notifyIcon.BalloonTipTitle = title;
+            _notifyIcon.BalloonTipText = message;
+            _notifyIcon.BalloonTipIcon = icon;
+            _notifyIcon.ShowBalloonTip(4000);
+        }
+        catch
+        {
+            // Balloon notifications are best-effort.
+        }
     }
 
     public void Dispose()
@@ -59,6 +89,9 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public void ShowMenuForDiagnostics() => ShowTrayMenu();
+    public TrayMenuWindow? MenuWindowForDiagnostics => _menuWindow;
+
     private void ShowTrayMenu()
     {
         System.Windows.Application.Current.Dispatcher.Invoke(() =>
@@ -67,38 +100,43 @@ public sealed class TrayIconService : IDisposable
             {
                 _menuWindow = new TrayMenuWindow
                 {
-                    OpenGuiAction = OpenGui,
-                    OpenConfigAction = OpenConfigFolder,
-                    OpenLogsAction = OpenLogsFolder,
-                    ExitAction = Exit,
-                    ToggleStartupAction = ToggleStartup
+                    OpenGuiAction = () => OpenGuiAction?.Invoke(),
+                    ToggleHudAction = () => ToggleHudAction?.Invoke(),
+                    ToggleListeningAction = () => ToggleListeningAction?.Invoke(),
+                    ToggleStartupAction = enabled => ToggleStartupAction?.Invoke(enabled),
+                    OpenConfigAction = () => OpenFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ArrowDeck")),
+                    OpenLogsAction = () => OpenFolder(Logger.LogDirectory),
+                    AboutAction = () => AboutAction?.Invoke(),
+                    ExitAction = () => System.Windows.Application.Current.Dispatcher.Invoke(() => System.Windows.Application.Current.Shutdown())
                 };
             }
 
+            // Ensure config dir exists and refresh localized/open actions with current AppPaths overrides.
             try
             {
-                _menuWindow.SetStartupChecked(AppConfig.Load().StartWithWindows);
+                var cfgDir = ArrowDeck.Core.AppPaths.ConfigDirectory;
+                Directory.CreateDirectory(cfgDir);
             }
-            catch
-            {
-            }
+            catch { }
+
+            _menuWindow.OpenConfigAction = () => OpenFolder(ArrowDeck.Core.AppPaths.ConfigDirectory);
+            _menuWindow.UpdateState(_hudVisible, _isListening, _startupEnabled);
 
             var cursor = System.Windows.Forms.Cursor.Position;
             _menuWindow.ShowAt(new System.Windows.Point(cursor.X, cursor.Y));
         });
     }
 
-    private static void ToggleStartup(bool enabled)
+    private static void OpenFolder(string path)
     {
         try
         {
-            StartupManager.SetEnabled(enabled);
-            var cfg = AppConfig.Load();
-            cfg.StartWithWindows = enabled;
-            AppConfig.Save(cfg);
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
         }
-        catch
+        catch (Exception ex)
         {
+            Logger.Error("Failed to open folder in Explorer", ex);
         }
     }
 
@@ -106,104 +144,24 @@ public sealed class TrayIconService : IDisposable
     {
         try
         {
-            // The build copies the icons to the output directory (see project file).
             var exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppDomain.CurrentDomain.BaseDirectory;
-            var iconPath = Path.Combine(exeDir, WindowsThemeHelper.GetIconFileName());
-
+            var iconPath = Path.Combine(exeDir, "ArrowDeck.ico");
             if (File.Exists(iconPath))
             {
                 return new Icon(iconPath);
             }
 
-            var fallbackPath = Path.Combine(exeDir, "Logo.ico");
-            if (File.Exists(fallbackPath))
+            var processPath = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(processPath) && File.Exists(processPath))
             {
-                return new Icon(fallbackPath);
+                var extracted = Icon.ExtractAssociatedIcon(processPath);
+                if (extracted is not null) return extracted;
             }
         }
         catch
         {
-            // Ignore and fall back to SystemIcons.Application
+            // Ignore and fall back to system icon.
         }
-
         return null;
-    }
-
-    private static void OpenGui()
-    {
-        System.Windows.Application.Current.Dispatcher.Invoke(() =>
-        {
-            // Open a lightweight settings window (avoid starting duplicate hooks).
-            var window = System.Windows.Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault() ?? new SettingsWindow();
-
-            if (!window.IsVisible)
-            {
-                window.Show();
-            }
-
-            if (window.WindowState == WindowState.Minimized)
-            {
-                window.WindowState = WindowState.Normal;
-            }
-
-            window.Activate();
-            window.Topmost = true; // bring to front reliably
-            window.Topmost = false;
-            window.Focus();
-        });
-    }
-
-    private static void OpenConfigFolder()
-    {
-        try
-        {
-            var dir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Glyph");
-
-            System.IO.Directory.CreateDirectory(dir);
-
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = dir,
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("Failed to open config folder", ex);
-        }
-    }
-
-    private static void OpenLogsFolder()
-    {
-        try
-        {
-            var dir = Logger.LogDirectory;
-            System.IO.Directory.CreateDirectory(dir);
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = dir,
-                UseShellExecute = true,
-            });
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("Failed to open logs folder", ex);
-        }
-    }
-
-    private static void Exit()
-    {
-        System.Windows.Application.Current.Dispatcher.Invoke(() =>
-        {
-            try
-            {
-                System.Windows.Application.Current.Shutdown();
-            }
-            catch
-            {
-            }
-        });
     }
 }

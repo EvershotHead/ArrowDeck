@@ -1,4 +1,4 @@
-using Xunit;
+﻿using Xunit;
 using Glyph.Core.Engine;
 using Glyph.Core.Actions;
 using Glyph.Core.Input;
@@ -128,13 +128,13 @@ public class SequenceEngineTests
         // Press lowercase 'b' (no Shift)
         var resultLower = engine.Handle(KeyStroke.FromVkCode(0x42, shift: false, ctrl: false, alt: false, win: false), System.DateTimeOffset.UtcNow, null);
         Assert.True(resultLower.Consumed);
-        Assert.Equal("buildProject", resultLower.NextAction?.ActionId);
+        Assert.Equal("buildProject", resultLower.Action?.ActionId);
 
         // Restart and press uppercase 'B' (with Shift)
         engine.BeginSession(System.DateTimeOffset.UtcNow, null);
         var resultUpper = engine.Handle(KeyStroke.FromVkCode(0x42, shift: true, ctrl: false, alt: false, win: false), System.DateTimeOffset.UtcNow, null);
         Assert.True(resultUpper.Consumed);
-        Assert.Equal("buildDebug", resultUpper.NextAction?.ActionId);
+        Assert.Equal("buildDebug", resultUpper.Action?.ActionId);
     }
 }
 
