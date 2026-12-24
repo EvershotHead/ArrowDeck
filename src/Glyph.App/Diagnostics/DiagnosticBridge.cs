@@ -209,6 +209,8 @@ public sealed class DiagnosticBridge : IDisposable
                     hookError = app.Host?.HookErrorMessage,
                     mouseHookRunning = app.Host?.IsMouseHookRunning ?? false,
                     mouseHookError = app.Host?.MouseHookErrorMessage,
+                    paused = app.Host?.IsPaused ?? false,
+                    trayTooltip = app.TrayTooltipForDiagnostics,
                     listening = app.Host?.IsListening ?? false,
                     inputState = app.Host?.CurrentStateName ?? "Idle",
                     buffer = (app.Host?.CurrentBuffer ?? Array.Empty<ArrowDeck.Core.Direction>()).Select(DirectionKeyMap.ToStorageName).ToArray(),
@@ -281,6 +283,30 @@ public sealed class DiagnosticBridge : IDisposable
                     win.StartActivationKeyRecordingForTest();
                     return new { recording = win.IsRecordingActivationKey, keyText = win.ActivationKeyTextForTesting };
                 }).Task.ConfigureAwait(false);
+                return OkJson(info);
+            }
+
+            case "setPaused":
+            {
+                var paused = root.GetProperty("paused").GetBoolean();
+                var app = _appAccessor();
+                await app.Dispatcher.InvokeAsync(() => app.SetPaused(paused)).Task.ConfigureAwait(false);
+                await Task.Delay(150).ConfigureAwait(false);
+                var info = await app.Dispatcher.InvokeAsync(() => BuildPauseSnapshot(app)).Task.ConfigureAwait(false);
+                return OkJson(info);
+            }
+
+            case "togglePauseFromTrayMenu":
+            {
+                var app = _appAccessor();
+                await app.Dispatcher.InvokeAsync(() =>
+                {
+                    app.ShowTrayMenuForDiagnostics();
+                    app.TrayMenuWindowForDiagnostics?.PerformPauseToggle();
+                    return 0;
+                }).Task.ConfigureAwait(false);
+                await Task.Delay(200).ConfigureAwait(false);
+                var info = await app.Dispatcher.InvokeAsync(() => BuildPauseSnapshot(app)).Task.ConfigureAwait(false);
                 return OkJson(info);
             }
 
@@ -460,6 +486,17 @@ public sealed class DiagnosticBridge : IDisposable
                 return ErrorJson($"Unknown diagnostic command: {cmd}");
         }
     }
+
+    private static object BuildPauseSnapshot(App app) => new
+    {
+        paused = app.Host?.IsPaused ?? false,
+        hookRunning = app.Host?.IsHookRunning ?? false,
+        mouseHookRunning = app.Host?.IsMouseHookRunning ?? false,
+        listening = app.Host?.IsListening ?? false,
+        inputState = app.Host?.CurrentStateName ?? "Idle",
+        hudWindowVisible = app.HudWindowForDiagnostics?.IsVisible ?? false,
+        trayTooltip = app.TrayTooltipForDiagnostics
+    };
 
     private static object CaptureWindowOnUiThread(App app, string which, string path, string? mode)
     {

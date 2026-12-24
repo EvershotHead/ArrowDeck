@@ -17,10 +17,12 @@ public partial class TrayMenuWindow : Window
     private bool _hudVisible = true;
     private bool _isListening;
     private bool _startupEnabled;
+    private bool _isPaused;
 
     public Action? OpenGuiAction { get; set; }
     public Action? ToggleHudAction { get; set; }
     public Action? ToggleListeningAction { get; set; }
+    public Action? TogglePauseAction { get; set; }
     public Action<bool>? ToggleStartupAction { get; set; }
     public Action? OpenConfigAction { get; set; }
     public Action? OpenLogsAction { get; set; }
@@ -36,11 +38,12 @@ public partial class TrayMenuWindow : Window
         RefreshTexts();
     }
 
-    public void UpdateState(bool hudVisible, bool isListening, bool startupEnabled)
+    public void UpdateState(bool hudVisible, bool isListening, bool startupEnabled, bool isPaused = false)
     {
         _hudVisible = hudVisible;
         _isListening = isListening;
         _startupEnabled = startupEnabled;
+        _isPaused = isPaused;
         RefreshTexts();
     }
 
@@ -53,6 +56,17 @@ public partial class TrayMenuWindow : Window
         HudCheck.Text = _hudVisible ? "✓" : string.Empty;
         ListeningLabel.Text = _isListening ? loc.Get("TrayStopListening") : loc.Get("TrayStartListening");
         ListeningCheck.Text = _isListening ? "✓" : string.Empty;
+        PauseLabel.Text = _isPaused ? loc.Get("TrayResume") : loc.Get("TrayPause");
+        PauseCheck.Text = _isPaused ? "✓" : string.Empty;
+        PauseLabel.Foreground = new SolidColorBrush(_isPaused ? Color.FromRgb(0xE8, 0xB8, 0x40) : Color.FromRgb(0xE8, 0xEE, 0xF4));
+
+        // While paused, global listening is suspended: HUD/Listening manual toggles are not applicable,
+        // while Settings / Startup / Folders / About / Exit remain fully available.
+        HudItemBorder.IsEnabled = !_isPaused;
+        HudItemBorder.Opacity = _isPaused ? 0.45 : 1.0;
+        ListeningItemBorder.IsEnabled = !_isPaused;
+        ListeningItemBorder.Opacity = _isPaused ? 0.45 : 1.0;
+
         StartupLabel.Text = loc.Get("TrayStartWithWindows");
         StartupCheck.Text = _startupEnabled ? "✓" : string.Empty;
         OpenConfigLabel.Text = loc.Get("TrayOpenConfigFolder");
@@ -122,14 +136,23 @@ public partial class TrayMenuWindow : Window
     }
 
     private void OpenSettings_Click(object sender, MouseButtonEventArgs e) { OpenGuiAction?.Invoke(); Hide(); }
-    private void ToggleHud_Click(object sender, MouseButtonEventArgs e) { ToggleHudAction?.Invoke(); Hide(); }
-    private void ToggleListening_Click(object sender, MouseButtonEventArgs e) { ToggleListeningAction?.Invoke(); Hide(); }
+    private void ToggleHud_Click(object sender, MouseButtonEventArgs e) { if (_isPaused) return; ToggleHudAction?.Invoke(); Hide(); }
+    private void ToggleListening_Click(object sender, MouseButtonEventArgs e) { if (_isPaused) return; ToggleListeningAction?.Invoke(); Hide(); }
+    private void TogglePause_Click(object sender, MouseButtonEventArgs e) { PerformPauseToggle(); Hide(); }
     private void Startup_Click(object sender, MouseButtonEventArgs e)
     {
         _startupEnabled = !_startupEnabled;
         ToggleStartupAction?.Invoke(_startupEnabled);
-        UpdateState(_hudVisible, _isListening, _startupEnabled);
+        UpdateState(_hudVisible, _isListening, _startupEnabled, _isPaused);
     }
+
+    public void PerformPauseToggle() => TogglePauseAction?.Invoke();
+
+    // Test/diagnostic helpers
+    public string PauseLabelTextForTesting => PauseLabel.Text;
+    public bool IsPausedForTesting => _isPaused;
+    public bool ListeningItemEnabledForTesting => ListeningItemBorder.IsEnabled;
+    public bool HudItemEnabledForTesting => HudItemBorder.IsEnabled;
     private void OpenConfig_Click(object sender, MouseButtonEventArgs e) { OpenConfigAction?.Invoke(); Hide(); }
     private void OpenLogs_Click(object sender, MouseButtonEventArgs e) { OpenLogsAction?.Invoke(); Hide(); }
     private void About_Click(object sender, MouseButtonEventArgs e) { AboutAction?.Invoke(); Hide(); }
@@ -140,4 +163,3 @@ public partial class TrayMenuWindow : Window
         ForceClose();
     }
 }
-

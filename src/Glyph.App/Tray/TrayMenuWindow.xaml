@@ -21,17 +21,24 @@
                 <TextBlock x:Name="OpenSettingsLabel" Foreground="#FFE8EEF4" FontSize="13" />
             </Border>
 
-            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="ToggleHud_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+            <Border x:Name="HudItemBorder" Padding="10,7" CornerRadius="2" MouseLeftButtonUp="ToggleHud_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="HudCheck" Width="18" Foreground="#FFE8B840" FontSize="12" FontWeight="Bold" />
                     <TextBlock x:Name="HudLabel" Foreground="#FFE8EEF4" FontSize="13" />
                 </StackPanel>
             </Border>
 
-            <Border Padding="10,7" CornerRadius="2" MouseLeftButtonUp="ToggleListening_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+            <Border x:Name="ListeningItemBorder" Padding="10,7" CornerRadius="2" MouseLeftButtonUp="ToggleListening_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="ListeningCheck" Width="18" Foreground="#FFE8B840" FontSize="12" FontWeight="Bold" />
                     <TextBlock x:Name="ListeningLabel" Foreground="#FFE8EEF4" FontSize="13" />
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="PauseItemBorder" Padding="10,7" CornerRadius="2" MouseLeftButtonUp="TogglePause_Click" MouseEnter="Item_MouseEnter" MouseLeave="Item_MouseLeave">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="PauseCheck" Width="18" Foreground="#FFE8B840" FontSize="12" FontWeight="Bold" />
+                    <TextBlock x:Name="PauseLabel" Foreground="#FFE8EEF4" FontSize="13" />
                 </StackPanel>
             </Border>
 

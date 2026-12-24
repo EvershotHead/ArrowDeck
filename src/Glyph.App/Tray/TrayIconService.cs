@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 
+using ArrowDeck.Localization;
 using Glyph.Core.Logging;
 
 namespace Glyph.App.Tray;
@@ -16,10 +17,12 @@ public sealed class TrayIconService : IDisposable
     private bool _hudVisible = true;
     private bool _isListening;
     private bool _startupEnabled;
+    private bool _isPaused;
 
     public Action? OpenGuiAction { get; set; }
     public Action? ToggleHudAction { get; set; }
     public Action? ToggleListeningAction { get; set; }
+    public Action? TogglePauseAction { get; set; }
     public Action<bool>? ToggleStartupAction { get; set; }
     public Action? AboutAction { get; set; }
 
@@ -49,15 +52,22 @@ public sealed class TrayIconService : IDisposable
         Logger.Info("ArrowDeck tray icon started");
     }
 
-    public void UpdateState(bool hudVisible, bool isListening, bool startupEnabled)
+    public void UpdateState(bool hudVisible, bool isListening, bool startupEnabled, bool isPaused = false)
     {
         _hudVisible = hudVisible;
         _isListening = isListening;
         _startupEnabled = startupEnabled;
+        _isPaused = isPaused;
+        RefreshTooltipText();
         if (_menuWindow is not null)
         {
-            _menuWindow.Dispatcher.Invoke(() => _menuWindow.UpdateState(hudVisible, isListening, startupEnabled));
+            _menuWindow.Dispatcher.Invoke(() => _menuWindow.UpdateState(hudVisible, isListening, startupEnabled, isPaused));
         }
+    }
+
+    private void RefreshTooltipText()
+    {
+        _notifyIcon.Text = _isPaused ? Localizer.Instance.Get("TrayPausedToolTip") : Localizer.Instance.Get("AppName");
     }
 
     public void ShowBalloonTip(string title, string message, System.Windows.Forms.ToolTipIcon icon = System.Windows.Forms.ToolTipIcon.Info)
@@ -91,6 +101,7 @@ public sealed class TrayIconService : IDisposable
 
     public void ShowMenuForDiagnostics() => ShowTrayMenu();
     public TrayMenuWindow? MenuWindowForDiagnostics => _menuWindow;
+    public string NotifyIconTextForDiagnostics => _notifyIcon.Text;
 
     private void ShowTrayMenu()
     {
@@ -103,6 +114,7 @@ public sealed class TrayIconService : IDisposable
                     OpenGuiAction = () => OpenGuiAction?.Invoke(),
                     ToggleHudAction = () => ToggleHudAction?.Invoke(),
                     ToggleListeningAction = () => ToggleListeningAction?.Invoke(),
+                    TogglePauseAction = () => TogglePauseAction?.Invoke(),
                     ToggleStartupAction = enabled => ToggleStartupAction?.Invoke(enabled),
                     OpenConfigAction = () => OpenFolder(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ArrowDeck")),
                     OpenLogsAction = () => OpenFolder(Logger.LogDirectory),
@@ -120,7 +132,8 @@ public sealed class TrayIconService : IDisposable
             catch { }
 
             _menuWindow.OpenConfigAction = () => OpenFolder(ArrowDeck.Core.AppPaths.ConfigDirectory);
-            _menuWindow.UpdateState(_hudVisible, _isListening, _startupEnabled);
+            RefreshTooltipText();
+            _menuWindow.UpdateState(_hudVisible, _isListening, _startupEnabled, _isPaused);
 
             var cursor = System.Windows.Forms.Cursor.Position;
             _menuWindow.ShowAt(new System.Windows.Point(cursor.X, cursor.Y));

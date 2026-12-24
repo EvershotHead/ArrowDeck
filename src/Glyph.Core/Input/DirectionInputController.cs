@@ -90,6 +90,30 @@ public sealed class DirectionInputController
         }
     }
 
+    /// <summary>
+    /// Ends any active session and clears all tracked pressed / suppressed key state.
+    /// Used when global hooks are temporarily unhooked (e.g. tray Pause) so key releases that
+    /// happen while unhooked cannot leave stale down-key state behind on resume.
+    /// Never suppresses an OS event itself (returns Suppress = false).
+    /// </summary>
+    public InputProcessResult ResetTracking(SessionEndReason reason = SessionEndReason.ExternalStop)
+    {
+        lock (_sync)
+        {
+            var effects = new List<InputEffect>();
+            if (_state == InputSessionState.Listening)
+            {
+                effects.Add(new SessionEndedEffect(reason));
+                LoggerShim.SessionEnded(reason.ToString());
+            }
+            _state = InputSessionState.Idle;
+            _buffer.Clear();
+            _downKeys.Clear();
+            _suppressedDownKeys.Clear();
+            return MakeResult(false, effects);
+        }
+    }
+
     public InputProcessResult ProcessKey(DirectionKeyEvent e)
     {
         lock (_sync)

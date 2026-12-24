@@ -27,11 +27,14 @@ public sealed class ArrowDeckHost : IDisposable
     private readonly ApplicationRepository _repository;
     private readonly DirectionInputController _controller;
     private readonly KeyboardHookAdapter _adapter;
+    private readonly Dispatcher _uiDispatcher;
     private DispatcherTimer? _tickTimer;
     private bool _disposed;
     private bool _lastKnownListening;
+    private bool _isPaused;
 
     public bool IsListening => _controller.State == InputSessionState.Listening;
+    public bool IsPaused => _isPaused;
     public bool IsHookRunning => _keyboardHook.IsRunning;
     public string? HookErrorMessage { get; private set; }
     public bool IsMouseHookRunning => _mouseHook?.IsRunning ?? false;
@@ -58,6 +61,7 @@ public sealed class ArrowDeckHost : IDisposable
         _controller.Configure(_repository.GetSettings());
         _controller.SetApplications(_repository.GetApplications());
         _adapter = new KeyboardHookAdapter(_controller);
+        _uiDispatcher = Dispatcher.CurrentDispatcher;
 
         _keyboardHook = new KeyboardHook();
         _keyboardHook.KeyDown += OnHookKeyDown;
@@ -75,6 +79,19 @@ public sealed class ArrowDeckHost : IDisposable
 
     public void Start()
     {
+        if (_disposed || _isPaused)
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        StartHooksCore();
+        StartTimerOnUiThread();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void StartHooksCore()
+    {
         try
         {
             _keyboardHook.Start();
@@ -88,8 +105,6 @@ public sealed class ArrowDeckHost : IDisposable
         }
 
         SyncMouseHook();
-        StartTimerOnUiThread();
-        StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private string DescribeActivation()
@@ -100,23 +115,20 @@ public sealed class ArrowDeckHost : IDisposable
 
     private void StartTimerOnUiThread()
     {
-        var app = System.Windows.Application.Current;
-        if (app is null) return;
-
         void CreateTimer()
         {
             if (_disposed || _tickTimer is not null) return;
             _tickTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Input, (_, _) =>
             {
-                if (_controller.State != InputSessionState.Listening) return;
+                if (_isPaused || _controller.State != InputSessionState.Listening) return;
                 var tick = _adapter.FeedTick(DateTimeOffset.UtcNow);
                 ApplyEffectsOnUi(tick.Effects);
-            }, app.Dispatcher);
+            }, _uiDispatcher);
             SyncTickTimer();
         }
 
-        if (app.Dispatcher.CheckAccess()) CreateTimer();
-        else app.Dispatcher.BeginInvoke((Action)CreateTimer);
+        if (_uiDispatcher.CheckAccess()) CreateTimer();
+        else _uiDispatcher.BeginInvoke((Action)CreateTimer);
     }
 
     /// <summary>
@@ -125,23 +137,26 @@ public sealed class ArrowDeckHost : IDisposable
     /// </summary>
     private void SyncTickTimer()
     {
-        var app = System.Windows.Application.Current;
-        if (app is null) return;
-
         void Apply()
         {
             if (_disposed || _tickTimer is null) return;
-            var shouldRun = _controller.State == InputSessionState.Listening && _controller.CurrentBuffer.Count > 0;
+            var shouldRun = !_isPaused && _controller.State == InputSessionState.Listening && _controller.CurrentBuffer.Count > 0;
             if (shouldRun && !_tickTimer.IsEnabled) _tickTimer.Start();
             else if (!shouldRun && _tickTimer.IsEnabled) _tickTimer.Stop();
         }
 
-        if (app.Dispatcher.CheckAccess()) Apply();
-        else app.Dispatcher.BeginInvoke((Action)Apply);
+        if (_uiDispatcher.CheckAccess()) Apply();
+        else _uiDispatcher.BeginInvoke((Action)Apply);
     }
 
     public void SetListening(bool listening)
     {
+        if (_disposed || (_isPaused && listening))
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         InputProcessResult res;
         if (listening) res = _controller.EnterListening(DateTimeOffset.UtcNow);
         else res = _controller.EndSession(SessionEndReason.ExternalStop);
@@ -155,8 +170,65 @@ public sealed class ArrowDeckHost : IDisposable
     public void ApplySettings(ArrowDeckSettings settings)
     {
         _controller.Configure(settings);
-        SyncMouseHook();
+        if (_isPaused)
+        {
+            DisposeMouseHook();
+        }
+        else
+        {
+            SyncMouseHook();
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Suspends or resumes ArrowDeck global input listening without exiting the process.
+    /// When paused, BOTH the keyboard and mouse hooks are fully unhooked so foreground games
+    /// (e.g. Helldivers 2 using mouse XButton1/XButton2) receive every key/button untouched,
+    /// and any active session is cancelled cleanly. Session-only state; not persisted to config.
+    /// </summary>
+    public void SetPaused(bool paused)
+    {
+        if (_disposed) return;
+        if (!_uiDispatcher.CheckAccess())
+        {
+            _uiDispatcher.Invoke(() => SetPaused(paused));
+            return;
+        }
+        if (_isPaused == paused) return;
+
+        _isPaused = paused;
+        Logger.Info(paused
+            ? "ArrowDeck paused by user: releasing global keyboard/mouse hooks and resetting input tracking"
+            : "ArrowDeck resumed by user: reinstalling global keyboard/mouse hooks");
+
+        // Reset on BOTH transitions: releases that occur while unhooked never deliver KeyUp to us.
+        ResetInputTrackingForPause();
+
+        if (_isPaused)
+        {
+            _tickTimer?.Stop();
+            StopHook();
+            DisposeMouseHook();
+        }
+        else
+        {
+            StartHooksCore();
+            StartTimerOnUiThread();
+        }
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ResetInputTrackingForPause()
+    {
+        var reset = _controller.ResetTracking(SessionEndReason.ExternalStop);
+        _adapter.ResetModifierState();
+        LastDecisionSuppress = false;
+        if (reset.Effects.Count > 0)
+        {
+            ApplyEffectsOnUi(reset.Effects);
+        }
     }
 
     public void StopHook()
@@ -175,10 +247,15 @@ public sealed class ArrowDeckHost : IDisposable
     public void SyncMouseHook()
     {
         if (_disposed) return;
-        var app = System.Windows.Application.Current;
-        if (app is not null && !app.Dispatcher.CheckAccess())
+        if (!_uiDispatcher.CheckAccess())
         {
-            app.Dispatcher.BeginInvoke((Action)SyncMouseHook);
+            _uiDispatcher.BeginInvoke((Action)SyncMouseHook);
+            return;
+        }
+
+        if (_isPaused)
+        {
+            DisposeMouseHook();
             return;
         }
 
@@ -233,6 +310,7 @@ public sealed class ArrowDeckHost : IDisposable
 
     private void OnMouseXButtonDown(object? sender, MouseHookEventArgs e)
     {
+        if (_isPaused || _disposed) { e.Suppress = false; return; }
         // MouseHook already filtered LLMHF_INJECTED; pass flags=0 to avoid keyboard-specific LLKHF bit meanings.
         var result = _adapter.FeedHookEvent(e.VkCode, isDown: true, flags: 0, timestamp: DateTimeOffset.UtcNow);
         e.Suppress = result.Suppress;
@@ -242,6 +320,7 @@ public sealed class ArrowDeckHost : IDisposable
 
     private void OnMouseXButtonUp(object? sender, MouseHookEventArgs e)
     {
+        if (_isPaused || _disposed) { e.Suppress = false; return; }
         var result = _adapter.FeedHookEvent(e.VkCode, isDown: false, flags: 0, timestamp: DateTimeOffset.UtcNow);
         e.Suppress = result.Suppress;
         LastDecisionSuppress = result.Suppress;
@@ -250,6 +329,7 @@ public sealed class ArrowDeckHost : IDisposable
 
     private void OnHookKeyDown(object? sender, KeyboardHookEventArgs e)
     {
+        if (_isPaused || _disposed) { e.Suppress = false; return; }
         var result = _adapter.FeedHookEvent(e.VkCode, isDown: true, e.Flags, DateTimeOffset.UtcNow);
         e.Suppress = result.Suppress;
         LastDecisionSuppress = result.Suppress;
@@ -258,6 +338,7 @@ public sealed class ArrowDeckHost : IDisposable
 
     private void OnHookKeyUp(object? sender, KeyboardHookEventArgs e)
     {
+        if (_isPaused || _disposed) { e.Suppress = false; return; }
         var result = _adapter.FeedHookEvent(e.VkCode, isDown: false, e.Flags, DateTimeOffset.UtcNow);
         e.Suppress = result.Suppress;
         LastDecisionSuppress = result.Suppress;
@@ -266,22 +347,8 @@ public sealed class ArrowDeckHost : IDisposable
 
     private void PostEffectsToDispatcher(IReadOnlyList<InputEffect> effects)
     {
-        var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        if (dispatcher is null)
-        {
-            ApplyEffectsOnUi(effects);
-            return;
-        }
-
-        if (dispatcher.CheckAccess())
-        {
-            // Already on UI thread (hook was installed on UI thread). Queue asynchronously so the LL hook callback stays tiny.
-            dispatcher.BeginInvoke(() => ApplyEffectsOnUi(effects), DispatcherPriority.Input);
-        }
-        else
-        {
-            dispatcher.BeginInvoke(() => ApplyEffectsOnUi(effects), DispatcherPriority.Input);
-        }
+        // Queue asynchronously so the low-level hook callback stays tiny.
+        _uiDispatcher.BeginInvoke(() => ApplyEffectsOnUi(effects), DispatcherPriority.Input);
     }
 
     private void ApplyEffectsOnUi(IReadOnlyList<InputEffect> effects)
@@ -337,12 +404,19 @@ public sealed class ArrowDeckHost : IDisposable
 
     public void Tick(DateTimeOffset now)
     {
+        if (_isPaused || _disposed) return;
         var tick = _controller.Tick(now);
         ApplyEffectsOnUi(tick.Effects);
     }
 
     public KeyDecision ProcessExternalKeyForTest(int vkCode, bool isDown, bool injected)
     {
+        if (_isPaused || _disposed)
+        {
+            LastDecisionSuppress = false;
+            return new KeyDecision(false, CurrentStateName, CurrentBuffer.ToArray());
+        }
+
         var flags = injected ? (Glyph.Win32.Interop.NativeMethods.LLKHF_INJECTED | Glyph.Win32.Interop.NativeMethods.LLKHF_LOWER_IL_INJECTED) : 0;
         var result = _adapter.FeedHookEvent(vkCode, isDown, flags, DateTimeOffset.UtcNow);
         LastDecisionSuppress = result.Suppress;

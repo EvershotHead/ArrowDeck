@@ -333,9 +333,6 @@
                         <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="#FFE8B840" Margin="0,4,0,4" Text="{Binding [AboutLicenseTitle], Source={StaticResource Loc}}" />
                         <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding [AboutLicenseText], Source={StaticResource Loc}}" />
 
-                        <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="#FFE8B840" Margin="0,4,0,4" Text="{Binding [AboutAssetsTitle], Source={StaticResource Loc}}" />
-                        <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding [AboutAssetsText], Source={StaticResource Loc}}" />
-
                         <WrapPanel Margin="0,16,0,0">
                             <ui:Button Margin="0,0,8,8" Padding="12,7" Content="{Binding [BtnOpenConfigFolder], Source={StaticResource Loc}}" Click="OpenConfigFolder_Click" />
                             <ui:Button Margin="0,0,8,8" Padding="12,7" Content="{Binding [BtnOpenLogsFolder], Source={StaticResource Loc}}" Click="OpenLogsFolder_Click" />

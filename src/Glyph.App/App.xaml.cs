@@ -129,6 +129,7 @@ public partial class App : System.Windows.Application
             AboutAction = () => OpenSettings(4),
             ToggleHudAction = ToggleHudVisibility,
             ToggleListeningAction = ToggleListeningFromTray,
+            TogglePauseAction = TogglePauseFromTray,
             ToggleStartupAction = SetStartupFromTray
         };
         _tray.Start();
@@ -209,6 +210,7 @@ public partial class App : System.Windows.Application
         _host?.ApplySettings(settings);
         _hudWindow?.ApplySettings(settings);
         _hudWindow?.RefreshApplications(Repository.GetApplications());
+        _hudWindow?.SetPaused(_host?.IsPaused ?? false);
         UpdateTrayState();
     }
 
@@ -216,11 +218,12 @@ public partial class App : System.Windows.Application
     {
         if (_tray is null || Repository is null) return;
         var s = Repository.GetSettings();
-        _tray.UpdateState(s.HudVisible, _host?.IsListening ?? false, s.StartWithWindows || StartupManager.IsEnabled());
+        _tray.UpdateState(s.HudVisible, _host?.IsListening ?? false, s.StartWithWindows || StartupManager.IsEnabled(), _host?.IsPaused ?? false);
     }
 
     private void ToggleHudVisibility()
     {
+        if (IsPaused) return;
         var s = Repository.GetSettings();
         s.HudVisible = !s.HudVisible;
         Repository.SaveSettings(s);
@@ -228,8 +231,58 @@ public partial class App : System.Windows.Application
 
     private void ToggleListeningFromTray()
     {
-        if (_host is null) return;
+        if (_host is null || _host.IsPaused) return;
         _host.SetListening(!_host.IsListening);
+    }
+
+    public bool IsPaused => _host?.IsPaused ?? false;
+    public string? TrayTooltipForDiagnostics => _tray?.NotifyIconTextForDiagnostics;
+
+    private void TogglePauseFromTray() => SetPaused(!IsPaused);
+
+    /// <summary>
+    /// Pauses/resumes ArrowDeck for the current session (e.g. before launching a game whose keybind
+    /// conflicts with the activation mouse side button). Does not exit the process and does not
+    /// modify config.json: a fresh launch of ArrowDeck always starts unpaused.
+    /// </summary>
+    public void SetPaused(bool paused)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.Invoke(() => SetPaused(paused));
+            return;
+        }
+        if (_host is null || _exiting) return;
+
+        if (paused)
+        {
+            // Suppress HUD visibility first so session-end effects cannot briefly re-show an AlwaysVisible HUD.
+            _hudWindow?.SetPaused(true);
+            _host.SetPaused(true);
+        }
+        else
+        {
+            _host.SetPaused(false);
+            _hudWindow?.SetPaused(false);
+        }
+
+        UpdateTrayState();
+
+        if (paused)
+        {
+            _tray?.ShowBalloonTip(
+                Localizer.Instance.Get("TrayPausedBalloonTitle"),
+                Localizer.Instance.Get("TrayPausedBalloonText"),
+                System.Windows.Forms.ToolTipIcon.Info);
+        }
+        else
+        {
+            var hookError = _host.HookErrorMessage ?? _host.MouseHookErrorMessage;
+            if (!string.IsNullOrEmpty(hookError))
+            {
+                _tray?.ShowBalloonTip(Localizer.Instance.Get("TrayHookFailedTitle"), hookError, System.Windows.Forms.ToolTipIcon.Error);
+            }
+        }
     }
 
     private void SetStartupFromTray(bool enabled)

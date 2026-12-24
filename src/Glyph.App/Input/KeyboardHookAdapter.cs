@@ -39,4 +39,9 @@ public sealed class KeyboardHookAdapter
     }
 
     public InputProcessResult FeedTick(DateTimeOffset timestamp) => _controller.Tick(timestamp);
+
+    /// <summary>
+    /// Clears tracked physical modifier state (e.g. after unhooking global hooks while modifiers are held).
+    /// </summary>
+    public void ResetModifierState() => _modifiers.Clear();
 }

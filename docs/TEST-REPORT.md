@@ -1,6 +1,7 @@
 # ArrowDeck 测试与验证报告
 
 > 记录日期：2026-12-23（Asia/Shanghai）
+> 2026-12-25 更新：托盘“暂停/恢复”（游戏侧键冲突场景）、“关于”页删除“方向箭头与素材说明”整段；在更换后的新电脑（用户 `22160`）重新执行全部 Debug/Release 测试与自包含打包实测。
 > 原则（指南第 0、10 条）：严格区分 **自动化测试**、**真机进程集成测试（非人工键鼠）** 与 **尚未手工执行的测试**，绝不声称没有实际运行过的功能已通过测试。
 
 ## 1. 自动化测试（已实际执行并通过）
@@ -20,9 +21,11 @@ dotnet test Glyph.sln -c Release --no-build
 
 | 测试项目 | 目标框架 | 测试数 | 通过 | 失败 | 跳过 |
 |---|---|---|---|---|---|
-| `tests/Glyph.Core.Tests` | `net8.0` | **109** | 109 | 0 | 0 |
-| `tests/ArrowDeck.WinTests` | `net8.0-windows` | **17** | 17 | 0 | 0 |
-| **合计** | | **126** | **126** | **0** | **0** |
+| `tests/Glyph.Core.Tests` | `net8.0` | **111** | 111 | 0 | 0 |
+| `tests/ArrowDeck.WinTests` | `net8.0-windows` | **21** | 21 | 0 | 0 |
+| **合计** | | **132** | **132** | **0** | **0** |
+
+2026-12-25 在新电脑实际执行：Debug 与 Release 均为 **132 通过 / 0 失败 / 0 跳过**，编译保持 **9 个上游既有警告**、`Glyph.App` **0 警告**。（本机 PATH 默认 `dotnet` 无 SDK，使用 `D:\AIWorkspace\sts2lan-steam\tools\dotnet\dotnet.exe` SDK 9.0.319 构建，测试时 `DOTNET_ROOT` 设为含 .NET 8.0.25 运行时的 `C:\Program Files\dotnet`；详见 `docs/DEVELOPMENT.md`。）
 
 其中 `Glyph.Core.Tests` 的 109 个包含（含新增鼠标侧键入口与配置持久化测试）：
 - **上游原有测试 9 个**（全部保留并通过；仅将测试源码里过时的属性名 `.NextAction` 机械同步为上游现有的 `.Action` 并把测试项目加入 `Glyph.sln`，修复了上游基线无法编译测试的问题）。
@@ -44,6 +47,13 @@ dotnet test Glyph.sln -c Release --no-build
 - **真实进程启动器**：`.exe` 分离 `Arguments` 与 `WorkingDirectory` 启动 `cmd.exe` 并验证子进程实际写出内容与当前目录完全一致、无效 `WorkingDirectory` 自动回退目标目录不报错、目标文件不存在返回 `TargetNotFound` 不崩溃、`.lnk` 经 ShellExecute 正常启动快捷方式目标（4 个）；
 - 应用发现（EXE 名称/路径/目录读取、`.lnk` 目标/参数/目录/自定义图标 PNG 预提取、开始菜单快捷方式枚举真实存在）（3 个）；
 - **真实 WPF `ApplicationEditDialog` 对话框验证**：前缀冲突与长度不足时“确定”按钮禁用并显示冲突应用名（中文 `指令冲突` 文案），调用自动分配后恢复有效并重新允许“确定”（1 个）。
+
+2026-12-25 新增 6 个测试（Core +2，WinTests +4）：
+- `InputResetTests`：`ResetTracking` 在 Listening/Idle 下清空缓冲区、`_downKeys` 与 `_suppressedDownKeys`，卸载钩子期间未收到 keyup 的键在恢复后不会被误判为长按 repeat，也不会吞掉迟到 keyup（2 个）；
+- `Adapter_ResetModifierState_ClearsHeldCtrlSoActivationWorksAgain`：卸载钩子前按住的 Ctrl 在重置修饰键跟踪后不再错误阻塞后续 F12 呼出（1 个）；
+- `HostPause_UnhooksKeyboardAndMouse_StopsSuppressionAcrossSettingsChange_AndResumesCleanly`：真实 `ArrowDeckHost` 挂载键盘+鼠标钩子后，`SetPaused(true)` 使 `IsHookRunning=false`、`IsMouseHookRunning=false`、会话回 Idle、所有测试键与侧键 DOWN/UP 均 `Suppress=false`；暂停中改入口键为 MouseX1 也不重挂钩子；恢复后按新设置挂载钩子且旧键无残留（1 个）；
+- `TrayMenu_PauseItem_TogglesLabelDisablesInputTogglesAndInvokesCallback`：托盘菜单“暂停/恢复”文案切换、暂停时禁用显示面板与进入输入项、点击回调正确触发（1 个）；
+- `Localization_RemovesAboutAssetSection_KeepsExactKeyParity_AndDefinesPauseStrings`：内嵌中英文 JSON 键集合完全相等，`AboutAssetsTitle`/`AboutAssetsText`/`BtnOpenAssetsDoc` 均已移除，暂停相关键中英文文案完整正确（1 个）。
 
 ### 1.3 编译警告
 
@@ -70,6 +80,9 @@ dotnet test Glyph.sln -c Release --no-build
 | HUD 不抢焦点 | HUD 扩展样式 `WS_EX_NOACTIVATE` 位为真（`NOACTIVATE=True`）；进入 Listening 前后 `GetForegroundWindow` 句柄保持不变（`fgUnchanged=True`） |
 | HUD 状态视觉反馈 | 实测 READY / LISTENING / 部分输入（候选行高亮、前 2 箭头琥珀、非候选行淡出）/ SUCCESS（绿行绿键帽 `CONFIRMED · 指令确认`）/ ERROR（红边框 `INVALID · 指令无效` + 红键帽）全部出现并按反馈时长正确恢复 |
 | 常驻 / 呼出模式 | `AlwaysVisible` 下 Ready 时保持显示；切换为 `OnInvoke` 后 Idle 时 HUD 隐藏（`hudWindowVisible=false`），按 F12 呼出显示，Esc 后再隐藏 |
+| **托盘暂停彻底卸载双钩子（游戏侧键免冲突）** | 2026-12-25 在隔离配置目录（`MouseX2` 入口、2 位/3 位序列测试应用）实测：正常态按 X2（`vk=6`）进入 `Listening` 且 DOWN/UP 均吞、按 W 缓冲为 `["Up"]`；调用真实托盘菜单动作 `togglePauseFromTrayMenu` 后：`paused=true`、`hookRunning=false`（键盘钩子已卸载）、`mouseHookRunning=false`（鼠标钩子已卸载）、`listening=false`、`inputState=Idle`、**`hudWindowVisible=false`（AlwaysVisible 下 HUD 也隐藏）**、`trayTooltip="ArrowDeck（已暂停）"`；随后对 `6/5/123(F12)/87/65/83/68/27` 全部 DOWN/UP 逐一发送均返回 `Suppress=false` 且保持 `Idle`。**暂停中执行 `saveSettings` 修改入口键为 `MouseX1` 并保持 `AlwaysVisible`** 后再次 `ping`：双钩子仍为 `false`、HUD 仍隐藏（不会因保存设置而重挂钩子）。再次 `togglePauseFromTrayMenu` 恢复后：双钩子重新 `true`（鼠标钩子按新 `MouseX1` 挂载）、AlwaysVisible HUD 恢复可见、托盘提示回到 `ArrowDeck`，旧入口 X2 放行、新入口 X1 正常呼出；`OnInvoke` 模式恢复后保持隐藏直到下次呼出。暂停状态**未写入 `config.json`**（settings 中无 `paused`/`isPaused` 字段），原有 `activationKey`/`hudVisible` 设置完整保留 |
+| **暂停端到端真实配置零污染与自包含包复核** | 上述测试前后对用户真实 `%APPDATA%\ArrowDeck\config.json` 的 SHA256 与 LastWriteTimeUtc 比对完全一致；另在清除 `DOTNET_ROOT` 环境下直接运行更新后的 `artifacts\win-x64-unpacked\ArrowDeck\ArrowDeck.exe`（自包含单文件）复测：默认 F12 仅挂键盘钩子 → 设 `MouseX2` 自动挂鼠标钩子 → 托盘暂停卸载双钩子并隐藏 HUD → 切 `en-US` 时托盘提示即时变为 `ArrowDeck (Paused)` 且菜单显示英文 `Resume` → 恢复后双钩子与 `ArrowDeck` 提示正常 → `shutdown` 15 秒内优雅退出。截图存于本地未跟踪目录 `artifacts/verification/`（已肉眼复核：About 页无素材说明段、暂停菜单中英布局无截断） |
+| **“关于”页移除“方向箭头与素材说明”** | XAML 中对应两个 `TextBlock` 与中英文 3 个相关键全部删除；真实进程 `captureWindow` 截取 `settings` 的 About 页（`mode=4`）确认仅剩版本与描述、上游开源项目（Glyph 链接与 MIT）、开源与第三方许可及三个目录/许可按钮，无“方向箭头与素材说明”标题或版权无法分发说明段落。版权与素材来源核查记录仍保留在仓库 `docs/ASSET-SOURCES.md` 和 `THIRD-PARTY-NOTICES.md` 中 |
 | 本机用户 SVG 热覆盖 | 在隔离目录 `arrows\` 放入 4 个 SVG（测试用程序自带的原创几何转存 SVG）后保存设置，HUD `hudUsingLocalArrows=true` 并切换为 SharpVectors 渲染；移除时不混合使用 |
 | 本地多语言与文案集中 | `Strings.zhCN.json` 与 `Strings.enUS.json` 键集合完全一致（新增键后再次核对 parity OK）；M1/M3/M4/M5 截图显示全中文标签页、托盘菜单、编辑对话框、关于页（含上游 Glyph 与 MIT 声明），无 Keymap Editor 入口、无英文残留 UI |
 | 应用添加与序列稳定性 | 添加 EXE、添加 `.lnk`（解析出目标 EXE、名称与自定义 `IconLocation` 预提取 PNG 落盘）自动分配 4 位序列；添加后续应用时已有应用序列完全不变 |
@@ -88,13 +101,13 @@ dotnet test Glyph.sln -c Release --no-build
 
 执行 `scripts/publish.ps1`（参数与上游 `release.yml` 保持一致：`--self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true`）：
 
-- `artifacts/ArrowDeck-win-x64-v0.1.0-alpha.1.zip`（约 65.64 MB）：
-  - 解压后顶层 `ArrowDeck/` 目录，仅含 4 个文件：`ArrowDeck.exe`（170,774,601 字节单文件自包含程序）、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt`；
-  - **直接运行解压出的 `ArrowDeck.exe` 实测通过**（自包含无需本机 .NET Runtime）：Hook 正常、HUD 正常、添加应用正常、序列触发启动真实脚本成功、配置重启保留、优雅退出正常；
-  - SHA256：`2bddff7c7691b8fee61fb6c58c24e8900dee7687d8eb57b13ac84485ce9ec557`。
-- `artifacts/ArrowDeck-win-arm64-v0.1.0-alpha.1.zip`（约 61.64 MB）：
+- `artifacts/ArrowDeck-win-x64-v0.1.0-alpha.1.zip`（67.78 MB / 71,067,531 字节，2026-12-25 重新打包）：
+  - 解压后顶层 `ArrowDeck/` 目录，仅含 4 个文件：`ArrowDeck.exe`（170,577,993 字节单文件自包含程序）、`LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.txt`；
+  - **直接运行解压出的 `ArrowDeck.exe` 实测通过**（在 `DOTNET_ROOT` 清除下自包含运行，含托盘暂停/恢复、中英文案与 About 页核查）；`artifacts/win-x64-unpacked/ArrowDeck/` 内的 4 个文件已与本次新包 staging 完全同步（`ArrowDeck.exe` SHA256 `a7b083bd7721f35fe04f1ed67e8c03e7482efa7be0541bdd47c2e9485b663581`）；
+  - SHA256：`b8308278f01802b3101a465abaa955912088d44856d04656ffb42982147947c4`。
+- `artifacts/ArrowDeck-win-arm64-v0.1.0-alpha.1.zip`（63.38 MB / 66,458,662 字节，2026-12-25 重新打包）：
   - 交叉编译发布与打包成功，许可与说明文件与哈希已验证；**未在 ARM64 设备上运行**（本机为 x64）。
-  - SHA256：`0c63c20bda22d1f12c83fba420a9f8005902c5849ca0fa823933e025cafdf73d`。
+  - SHA256：`9a234b0babdca79709b227d87869419dab133e0719a23b55ba0b3d0b4815c66b`。
 - 两个 zip 均经脚本与人工复查：不含 `assets/local-only/`、不含任何 `.svg`（故绝无 Helldivers Wiki 箭头）、不含 `YamlDotNet.dll` 与 `Glyph.Actions.dll`、包含上游 MIT `LICENSE` 和第三方 BSD-3-Clause/MIT 完整声明 `THIRD-PARTY-NOTICES.md`。
 
 ## 4. 杀毒软件误报事件记录（已定位并由用户解决）

@@ -30,6 +30,7 @@
   - Defaults to **`F12`** and can be rebound to most single keyboard keys.
   - **Supports mouse side buttons**: `MouseX1` (Back / XButton1) and `MouseX2` (Forward / XButton2). Click **Record Key** in Settings and simply press your mouse side button to bind it.
   - When a side button is chosen, a low-level mouse hook (`WH_MOUSE_LL`) is installed on demand. Pressing the activation side button is swallowed so your browser does **not** navigate Back/Forward when invoking ArrowDeck. Switching back to a keyboard activation key uninstalls the mouse hook automatically.
+- **One-Click Tray Pause / Resume (Conflict-Free Gaming)**: When playing games that bind mouse side buttons (e.g. Helldivers 2), right-click the tray icon and choose **Pause** to fully uninstall both keyboard and mouse global hooks and hide the HUD **without exiting the app**. Your side buttons and keys go straight to the game. The menu item changes to **Resume**, and the tray tooltip shows `ArrowDeck (Paused)`. Pause is session-only (never written to `config.json`); the next launch always starts listening normally.
 - **Right-Side Vertical HUD List**: A dark, semi-transparent tactical panel always showing your enabled apps' **icon, name, and arrow sequence**, so you never have to memorize hotkeys.
   - **Always Visible** or **Show When Invoked** modes.
   - Live input progress: entered arrows highlight in amber, matching candidate rows highlight, non-matching rows dim slightly.
@@ -97,7 +98,7 @@
 
 1. **Run**: Double-click `ArrowDeck.exe`. It sits in the system tray with the ArrowDeck icon and opens Settings on first run.
    - **Double-click tray icon**: Open Settings.
-   - **Right-click tray icon**: Open Settings, show/hide HUD, enter/exit input mode, toggle Windows startup, open config/log folders, or Exit.
+   - **Right-click tray icon**: Open Settings, show/hide HUD, enter/exit input mode, **Pause / Resume**, toggle Windows startup, open config/log folders, About, or Exit.
 2. **Add apps**: In **Settings → Applications (应用管理)**, click:
    - `Add EXE` — pick an `.exe` file;
    - `Add Shortcut (.lnk)` — pick a shortcut;
@@ -131,6 +132,17 @@
 | Any other key (numbers, other letters, `Ctrl+W`, etc.) | Never added to sequence and **not swallowed** (passes through to foreground app) |
 
 > **Why can't W/A/S/D, left/right/middle mouse buttons, or modifiers be the activation key?** Because `W` is needed for typing, and left/right/middle clicks are needed for normal mouse usage. Reserved keys (`W/A/S/D`, `Esc`, `Backspace`, `Space`, `Ctrl`/`Alt`/`Shift`/`Win`, mouse left/middle/right) are intentionally rejected. **Mouse Back/Forward side buttons (`XButton1` / `XButton2`) are fully supported.**
+
+### Pause Temporarily While Gaming
+
+If your game binds mouse side buttons (such as Helldivers 2 using X1/X2 in-game) and you do not want side-button presses invoking ArrowDeck:
+
+1. **Pause**: Right-click the tray icon → **Pause**. ArrowDeck stays running in the tray, but:
+   - **Fully unhooks** `WH_KEYBOARD_LL` and `WH_MOUSE_LL` (not merely ignoring events), so side buttons, F12, WASD, and all other inputs reach the game untouched;
+   - Cancels any active input session, clears tracked key/modifier state, and **hides the HUD** (even in Always Visible mode);
+   - Changes the tray tooltip to `ArrowDeck (Paused)` and the menu item to amber **Resume**. Settings, Startup, Config/Log folders, About, and Exit remain usable, and Settings displays a paused hook status.
+2. **Resume**: Right-click the tray icon → **Resume** to reinstall hooks and restore the configured HUD visibility.
+3. **Scope**: Pause is **session-only** and is not persisted to `config.json`; a fresh launch starts unpaused. Editing settings while paused will not re-install hooks until you click **Resume**.
 
 ---
 

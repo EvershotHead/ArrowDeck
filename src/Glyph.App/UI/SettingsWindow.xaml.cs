@@ -103,11 +103,31 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         RefreshApplicationList(null);
         UpdateHookStatusText();
         ShowRepositoryRecoveryNoticeIfNeeded();
+        if (!_hostStateHooked && (System.Windows.Application.Current as App)?.Host is { } host)
+        {
+            _hostStateHooked = true;
+            _hookedHost = host;
+            host.StateChanged += Host_StateChanged;
+        }
+    }
+
+    private bool _hostStateHooked;
+    private ArrowDeckHost? _hookedHost;
+
+    private void Host_StateChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(UpdateHookStatusText);
     }
 
     private void SettingsWindow_Closed(object? sender, EventArgs e)
     {
         StopKeyRecording(apply: false);
+        if (_hostStateHooked && _hookedHost is not null)
+        {
+            _hookedHost.StateChanged -= Host_StateChanged;
+            _hookedHost = null;
+            _hostStateHooked = false;
+        }
     }
 
     private void ActivationKeyBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -308,6 +328,14 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         if (app is null) return;
         var host = app.Host;
         if (host is null) return;
+        if (host.IsPaused)
+        {
+            HookStatusText.Text = Localizer.Instance.Get("HookStatusPaused");
+            HookStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xB8, 0x40));
+            MouseHookStatusText.Text = Localizer.Instance.Get("MouseHookStatusPaused");
+            MouseHookStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xB8, 0x40));
+            return;
+        }
         if (string.IsNullOrEmpty(host.HookErrorMessage))
         {
             HookStatusText.Text = Localizer.Instance.Get("HookStatusOk");
@@ -873,4 +901,3 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
         if (index >= 0 && index < MainTabs.Items.Count) MainTabs.SelectedIndex = index;
     }
 }
-

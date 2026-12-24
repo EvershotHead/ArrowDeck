@@ -2,6 +2,7 @@
 
 > **文档用途**：本文件供下一位接手本项目开发的 AI Agent（或人类开发者）阅读。目标是让你在不重复踩坑、不破坏产品核心规则的前提下，快速理解仓库结构、本机环境约束、代码架构、验证方式和后续计划。
 > 最后整理日期：2026-12-23（基于 `main` 分支）。
+> 2026-12-25 更新：托盘“暂停/恢复”（游戏侧键冲突场景）、“关于”页删除“方向箭头与素材说明”整段、用户更换电脑后的 SDK/运行时/GitHub 凭据说明。
 
 ---
 
@@ -29,14 +30,14 @@
 
 - `upstream` fetch：`https://github.com/HasNate618/Glyph.git`
 - `upstream` push：**`DISABLED`**（用 `git remote set-url --push upstream DISABLED` 设置的，**千万不要改成真实地址**，严禁直接向原作者仓库推送！）
-- `origin`：**未设置**。因为原开发会话开始时用户未提供 GitHub Fork URL，也没有 `gh` CLI 或 GitHub 登录凭据。
-  - 用户后续计划自己 push 到 GitHub。引导用户做好 Fork 后执行：
-    `git remote add origin https://github.com/<用户名>/ArrowDeck.git`
+- `origin`：**已配置为 `https://github.com/EvershotHead/ArrowDeck.git`**（2026-12-25 通过 GitHub REST API 在用户 `EvershotHead` 名下创建，**private 私有仓库**，默认分支 `main`，空仓库非 fork 关联；`main` 已通过该远端推送）。如用户想改为 public，可在 GitHub Settings → Danger Zone → Change visibility 修改，或调用 `PATCH /repos/EvershotHead/ArrowDeck` 设置 `{"private": false}`（`repo` scope 令牌支持）。
   - **注意**：`.gitignore` 和 `.gitattributes` 已在上游存在；`artifacts/`、`publish/`、`bin/`、`obj/`、`assets/local-only/` 均被 gitignore，不会误提交 zip 包或私有素材（如果用户想发布 Release zip，建议通过 GitHub Releases 上传 `artifacts/*.zip`，不要把 zip 本身提交进 Git 仓库，或者问用户偏好）。
 
 ### 1.3 本机网络注意（仅本机直连 GitHub 需要）
 
-本机位于中国大陆网络环境，`github.com` 的 UDP DNS 曾被污染（解析到虚假 IP `20.6.7.17`），直连 `git clone https://github.com/...` 会报 `Connection was reset`。
+> 以下第 40–44 行是**旧电脑**（用户 `SweptE`）当时的环境记录。新电脑（用户 `22160`，2026-12-25）实测 `github.com`（HTTPS HEAD 200）、`api.github.com`、`api.nuget.org` **直连均正常**，无需 DoH 代理。
+
+旧机当时位于中国大陆网络环境，`github.com` 的 UDP DNS 曾被污染（解析到虚假 IP `20.6.7.17`），直连 `git clone https://github.com/...` 会报 `Connection was reset`。
 开发期间临时用了一个位于 `%TEMP%\arrowdeck-tools\doh_proxy.py` 的本地 DoH CONNECT 代理（监听 `127.0.0.1:17890`），通过 `git -c http.proxy=http://127.0.0.1:17890 ...` 单次传参拉取上游，**结束时已停止该进程，未修改系统代理、hosts 或全局 git 配置**。
 
 - `api.github.com` 和 `api.nuget.org` 直连正常；`helldivers.wiki.gg` 直连正常。
@@ -87,6 +88,23 @@
 - ArrowDeck 自己的正式数据目录是 `%APPDATA%\ArrowDeck`。
 - **所有测试/真机脚本必须用环境变量 `ARROWDECK_CONFIG_DIR` 指向 `%TEMP%` 下的独立目录**，让 ArrowDeck 的日志和配置完全隔离。两个测试项目的 `TestIsolationInitializer.cs` 已通过 `[ModuleInitializer]` 自动设置隔离目录。
 
+### 2.5 2026-12-25 更换电脑后的新本机环境（重要差异）
+
+当前机器用户名为 `C:\Users\22160`（不再是旧机的 `SweptE`），交接文档其余部分若提到旧机桌面/分辨率/Avast 路径，以本节实测为准：
+
+1. **.NET SDK 不在 PATH 默认 `dotnet` 上**：
+   - `PATH` 里的 `C:\Program Files\dotnet\dotnet.exe` **只有运行时、没有 SDK**（直接 `dotnet --version` / `run.bat` 里的 `dotnet build` 会报 `No .NET SDKs were found`）。直接双击根目录 `run.bat` 在这台机器上会失败！
+   - 本机完整 SDK 在 **`D:\AIWorkspace\sts2lan-steam\tools\dotnet\dotnet.exe`**（SDK `9.0.319` / `9.0.306`）。
+   - 系统目录 **`C:\Program Files\dotnet`** 装有 `.NET 8.0.25` 运行时（含 `Microsoft.WindowsDesktop.App 8.0.25`）；`D:\AIWorkspace\sts2lan-steam\tools\dotnet` 下只有 9.0 运行时。
+   - **编译/发布**用完整 SDK 路径调用（或把 `D:\AIWorkspace\sts2lan-steam\tools\dotnet` 放到进程 PATH 最前，并设 `DOTNET_ROOT=D:\AIWorkspace\sts2lan-steam\tools\dotnet`）。
+   - **运行 `dotnet test`** 时务必设 `$env:DOTNET_ROOT='C:\Program Files\dotnet'` 和 `$env:DOTNET_ROOT_X64='C:\Program Files\dotnet'`（VSTest 会把 `DOTNET_ROOT` 传给 `testhost.exe`；若指向 D 盘只有 9.0 运行时的目录，`testhost` 会因找不到 8.0.0 直接退出），同时调用完整路径的 `D:\AIWorkspace\sts2lan-steam\tools\dotnet\dotnet.exe`。
+2. **杀毒软件**：本机 `Get-Service Avast*` 为空（未装/未运行 Avast）。Debug 编译、直接运行 `ArrowDeck.exe`、自包含单文件运行与测试均正常。仍须遵守原规则：若遇任何杀软拦截立即停下告知用户，绝不绕过。
+3. **GitHub 与 Git 配置**：
+   - 没有 `gh` CLI；Windows 凭据管理器 `LegacyGeneric:target=git:https://github.com`（GCM `manager`）存有有效 OAuth 令牌（`gho_` 前缀，scopes `gist, repo, workflow`），对应 GitHub 账号 **`EvershotHead`**（Junhua Wu）。调用 API 可用 `git credential fill`（设 `GCM_INTERACTIVE=Never`、`GIT_TERMINAL_PROMPT=0` 防交互弹窗）取 `password` 作 Bearer Token，**绝不要把 token 打印到日志或提交进仓库**。
+   - 用户全局 `~/.gitconfig` 中 `[credential] helper = manger` 是用户原有的拼写笔误，但系统级 `C:/Program Files/Git/etc/gitconfig` 的 `helper = manager` 同时生效且 `credential fill` 已验证成功。**不要擅自修改用户全局 `.gitconfig`**（尤其注意里面有 `[url "https://github.com/"] insteadOf = git@github.com:`，所以 HTTPS URL 即可正常走 HTTPS）。
+   - 本仓库提交作者与历史保持一致：repo-local `user.name = EvershotHead`、`user.email = 2216055265@qq.com`（不改动全局 git config）。
+   - `upstream` 依然指向 `HasNate618/Glyph` 且 push 为 `DISABLED`；`origin` 指向用户自己的仓库。推送时只显式推 `main`（`git push -u origin main`），**不要推 `master` 或 `--tags`**——本地存在上游遗留 `v*` 标签，推标签会触发 `release.yml` 自动发布 Release。
+
 ---
 
 ## 3. 构建、测试、运行与打包命令
@@ -107,7 +125,7 @@ dotnet test Glyph.sln -c Debug --no-build
 ```
 
 - 当前预期：**0 错误，9 个上游既有警告**（都在未修改的上游 `Glyph.Win32` / `Glyph.Actions` 里：`CS0219`×1、`CA1416`×7、`CS1998`×1），`Glyph.App` 为 0 警告。
-- 当前预期测试：**126 通过 / 0 失败 / 0 跳过**（`Glyph.Core.Tests` **109** 个 + `ArrowDeck.WinTests` **17** 个；其中包含上游原 9 个测试）。
+- 当前预期测试：**132 通过 / 0 失败 / 0 跳过**（`Glyph.Core.Tests` **111** 个 + `ArrowDeck.WinTests` **21** 个；其中包含上游原 9 个测试，含新增暂停/跟踪重置/托盘/本地化键移除测试 6 个）。
 - 上游基线测试坑已修复：上游原 `SequenceEngineTests.cs` 引用了不存在的 `NextAction`（已按现有 `EngineResult.Action` 修正），且原 `Glyph.sln` 未包含测试项目（现已加入 `Glyph.Core.Tests` 和 `ArrowDeck.WinTests` 两个测试项目）。`Glyph.Actions` 项目也保留在 `Glyph.sln` 中正常编译，只是不被 ArrowDeck 主程序引用。
 
 ### 3.3 运行与打包
@@ -178,7 +196,7 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
   - 禁用项或 `isCandidateEnabled == false` 的重叠放进 `DisabledOverlaps` 仅作警告不阻塞。
 - `Directions/SequenceGenerator.cs`：纯确定性（无随机数），`GetOrderedCandidates(length)` 按可读性打分排序（全同方向罚 100000 分排最后，连续三同罚分，相邻重复罚分），长度搜索顺序从首选 4 开始 `[4,5,6,4,3]` 去重；先避开全部已有序列（含禁用），不够时再只避开启用序列。
 - `Directions/SequenceMatcher.cs`：小型前缀树，只收录 `Enabled == true` 的条目；返回 `MatchKind { NoMatch, PartialMatch, ExactMatch }` 和 `GetCandidates(input)`。
-- `Input/InputModels.cs`、`Input/ModifierStateTracker.cs`、`Input/DirectionInputController.cs`：核心状态机（规则细节见 `DirectionInputController` 顶部 XML 注释，非常完整）。
+- `Input/InputModels.cs`、`Input/ModifierStateTracker.cs`、`Input/DirectionInputController.cs`：核心状态机（规则细节见 `DirectionInputController` 顶部 XML 注释，非常完整）。`ResetTracking(reason)` 用于卸载全局钩子前彻底结束会话并清空 `_downKeys` 与 `_suppressedDownKeys`（防止暂停期间松开的键在恢复后被误判为长按 repeat 或吞掉迟到 keyup）。
 - `Applications/ApplicationEntry.cs`：`Id`（`Guid` 主键，绝不用 Name 当主键）、`Name`、`TargetPath`、`Arguments`、`WorkingDirectory`、`IconPath`、`Sequence: List<Direction>`、`Enabled`、`SortOrder`。
 - `Applications/ArrowDeckSettings.cs`：全部设置字段及 `Normalize()` 钳制默认值（`HudModes.AlwaysVisible`/`OnInvoke`，`AppThemePresets.TacticalDark`/`MidnightBlue`/`HighContrast`，语言 `zh-CN`/`en-US`，9 个 anchor 如 `RightCenter` 等，各种滑块上下限）。
 - `Applications/ApplicationRepository.cs`：线程安全 JSON 仓库（`LoadFromDisk`、`Mutate`、`AddApplication(entry, out assignedId, autoAssignSequence = true)`、`UpdateApplication`、`RemoveApplication`、`SetEnabled`、`MoveApplication`、`AutoAssignSequence`、`SaveSettings`）。原子写 `.tmp` + `.bak` + 覆盖移动；损坏备份 `config.corrupt-yyyyMMdd-HHmmss.json`；更高 schema 备份 `config.unsupported-*.json`。CRUD 内部调用 `SequenceValidator` 和 `SequenceGenerator` 强制业务约束，UI 无法绕过。操作结果用 `ConfigOperationResult`（`Success` + `ConfigErrorCode` + `Details`）返回，**Core 内不写面向用户的中文字符串**。
@@ -190,16 +208,16 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
 - `Windowing/MonitorHelper.cs`：上游基础上扩展 `GetAllMonitors()`（`EnumDisplayMonitors` + `GetMonitorInfoW`），返回主屏排第 0 的 `MonitorDescriptor` 列表（`WorkArea` 物理像素 RECT）。
 
 **`src/Glyph.App`：**
-- `ArrowDeckHost.cs`：总协调器。持有 `KeyboardHook`、懒加载/动态 `MouseHook`（`SyncMouseHook()`：只有 `_controller.ActivationVk` 是 `0x05`/`0x06` 时才 `Start` 鼠标钩子，否则 `DisposeMouseHook` 卸载）、`DirectionInputController`、`KeyboardHookAdapter`。注意鼠标事件传给 `FeedHookEvent` 时 `flags` 传 **`0`**（因为 `MouseHook` 已过滤注入，且键盘的 `LLKHF` 与鼠标 `LLMHF` 位含义不同，别混用 flags）。`ProcessExternalKeyForTest` 供诊断桥同步测试使用（走的是同一个 `_adapter.FeedHookEvent` 入口）。
+- `ArrowDeckHost.cs`：总协调器。持有 `KeyboardHook`、懒加载/动态 `MouseHook`（`SyncMouseHook()`：只有未暂停且 `_controller.ActivationVk` 是 `0x05`/`0x06` 时才 `Start` 鼠标钩子，否则 `DisposeMouseHook` 卸载）、`DirectionInputController`、`KeyboardHookAdapter` 与 `_uiDispatcher`（构造时捕获的宿主 UI Dispatcher，不依赖全局 `Application.Current`，便于测试）。注意鼠标事件传给 `FeedHookEvent` 时 `flags` 传 **`0`**（因为 `MouseHook` 已过滤注入，且键盘的 `LLKHF` 与鼠标 `LLMHF` 位含义不同，别混用 flags）。`ProcessExternalKeyForTest` 供诊断桥同步测试使用（走的是同一个 `_adapter.FeedHookEvent` 入口，但**暂停时直接返回 `Suppress=false` 不喂给适配器**）。`SetPaused(bool)` / `IsPaused`：暂停时结束会话、重置按键与修饰键跟踪、停止键盘钩子并卸载鼠标钩子；恢复时重新挂载键盘钩子并按设置 `SyncMouseHook`；`ApplySettings` 在暂停期间绝不重挂钩子。`IsPaused` 为**内存态（本次运行有效）**，不落盘 `config.json`。
 - `Input/KeyboardHookAdapter.cs`：桥接 Hook 与控制器，内部 `ModifierStateTracker` 跟踪物理 Ctrl/Alt/Shift/Win 状态。
 - `Applications/ShellLinkReader.cs`：用 `WScript.Shell`（`IDispatch` `InvokeMember`）读写 `.lnk`，解析 `IconLocation` 的 `"路径,索引"`。
 - `Applications/ShellIconProvider.cs`：`IShellItemImageFactory`（`SIIGBF_ICONONLY|SIIGBF_BIGGERSIZEOK`）优先 + `SHGetFileInfo` 兜底，所有 GDI/COM 句柄释放，输出 Frozen `BitmapSource`。内存 `Lazy` 缓存 + `%APPDATA%\ArrowDeck\icons\icon-<hash>.png` 磁盘缓存（key 含目标文件最后修改时间）；`CopyCustomIconToUserStore` 把用户自选图标复制为 `custom-<id>.png`；`TryExtractIconToFile` 给 `.lnk` 自定义图标预存 PNG；占位图标用 `DrawingVisual` 自绘（原创 MIT）。
 - `Applications/ApplicationDiscovery.cs`：`InspectTarget`（`.lnk` 解析出真实 EXE 目标/参数/工作目录，自定义图标预存；若目标为空或 shell 特殊链接则保留 `.lnk` 路径本身启动）+ `EnumerateStartMenuShortcuts()` 扫描用户与公共 `Programs` 目录 `*.lnk`（过滤卸载/说明类链接、去重）。
 - `Applications/ApplicationLauncher.cs`：纯静态 `Launch(entry)` 返回 `LaunchResult`。`.exe` 用 `UseShellExecute = false`（分离 `FileName`/`Arguments`，`WindowStyle = Normal`，`ErrorDialog = false`）；`.lnk`、URI scheme（如 `ms-settings:`）和其他脚本扩展名用 `UseShellExecute = true`。**绝不加 `runas`（不默认管理员启动），绝不隐藏窗口**。`WorkingDirectory` 不存在时自动回退到目标文件所在目录。返回 `LaunchErrorCode` 枚举给上层翻译。
-- `App.xaml.cs`：单实例 `Mutex`（`Local\ArrowDeck.SingleInstance.8E3B...`）+ `EventWaitHandle`（二次启动信号让第一实例打开设置后自己退出，无模态弹窗）；`Logger.Configure`；`ApplicationRepository`；`ArrowDeck.UI.Common.ArrowDeckArrowSource.Initialize`；`StratagemHudWindow` 生命周期与订阅；`ArrowDeckHost` 启动与 Hook 失败托盘气泡；全局异常兜底释放 Hook。`ApplyRuntimeSettings` 会热重载语言、箭头来源、控制器参数、鼠标钩子挂载状态与 HUD。
-- `Tray/TrayIconService.cs` + `TrayMenuWindow.xaml(.cs)`：`NotifyIcon`（`Text="ArrowDeck"`，加载同目录 `ArrowDeck.ico`）+ 自绘深色中文菜单（打开设置、显示指令面板、进入/退出指令输入、开机启动、打开配置目录、打开日志目录、关于、退出）。
+- `App.xaml.cs`：单实例 `Mutex`（`Local\ArrowDeck.SingleInstance.8E3B...`）+ `EventWaitHandle`（二次启动信号让第一实例打开设置后自己退出，无模态弹窗）；`Logger.Configure`；`ApplicationRepository`；`ArrowDeck.UI.Common.ArrowDeckArrowSource.Initialize`；`StratagemHudWindow` 生命周期与订阅；`ArrowDeckHost` 启动与 Hook 失败托盘气泡；全局异常兜底释放 Hook。`ApplyRuntimeSettings` 会热重载语言、箭头来源、控制器参数、鼠标钩子挂载状态与 HUD（并同步 HUD 的暂停隐藏状态）。`SetPaused(bool)` / `TogglePauseFromTray()` 协调 HUD 与 Host 暂停顺序（暂停先隐藏 HUD 再卸钩子，恢复先恢复钩子再还原 HUD）并弹出暂停说明气泡。
+- `Tray/TrayIconService.cs` + `TrayMenuWindow.xaml(.cs)`：`NotifyIcon`（默认 `Text="ArrowDeck"`，暂停时 `ArrowDeck（已暂停）`，加载同目录 `ArrowDeck.ico`）+ 自绘深色中文菜单（打开设置、显示指令面板、进入/退出指令输入、**暂停/恢复**、开机启动、打开配置目录、打开日志目录、关于、退出）。暂停时“暂停”变为琥珀色带 `✓` 的“恢复”，同时禁用（置灰 `Opacity=0.45`）“显示指令面板”和“进入/退出指令输入”两项；其余菜单（含退出）保持可用。
 - `Startup/StartupManager.cs`：写 `HKCU\...\CurrentVersion\Run` 下的 **`ArrowDeck`** 值（绝不触碰 `Glyph` 值）。
-- `UI/Hud/StratagemHudWindow.xaml(.cs)` + `HudViewModel.cs`：右侧战备清单窗口。关键设计：
+- `UI/Hud/StratagemHudWindow.xaml(.cs)` + `HudViewModel.cs`：右侧战备清单窗口。`SetPaused(true)` 取消反馈计时器、状态复位为 READY 并在 `RefreshVisibility()` 中强制隐藏 HUD（不改写用户 `HudVisible`/`HudMode` 设置），`SetPaused(false)` 后按原设置恢复。关键设计：
   - 窗口属性 `WindowStyle=None`, `AllowsTransparency=True`, `ShowActivated=False`, `Focusable=False`, `IsHitTestVisible=False`, `ShowInTaskbar=False`, `SizeToContent=WidthAndHeight`；代码里加 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` 去掉 `WS_EX_APPWINDOW`，并在 `WndProc` 里处理 `WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE`；所有 `SetWindowPos` 带 `SWP_NOACTIVATE`。
   - 底板透明度 `HudOpacity` 只作用于背景 Brush 的 Alpha，文字与箭头保持 100% 不透明清晰。
   - 列表行与箭头单元用 `HudRowViewModel` / `HudArrowCell`（INPC）原位更新；`_lastAppListSignature` 和 `_loadedIconKeys` 确保改透明度/位置等设置不重新拉图标、不重建列表。
@@ -208,11 +226,11 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
 - `UI/Common/DirectionGlyphs.cs`、`DirectionGlyph.xaml(.cs)`、`ArrowSequenceView.xaml(.cs)`：
   - `DirectionGlyphs` 内置原创 100×100 视图坐标块箭头 `StreamGeometry`（Up/Left/Down/Right 四段 Path 字符串，MIT）。
   - `ArrowDeckArrowSource`：检查 `%APPDATA%\ArrowDeck\arrows\` 下 `Up.svg`/`Left.svg`/`Down.svg`/`Right.svg` **四个齐全**才启用 SharpVectors `SvgViewbox` 渲染本地 SVG（此时键帽保持深色，状态通过边框颜色表达以适配 SVG 自带填充色）。
-- `UI/SettingsWindow.xaml(.cs)`（命名空间 `Glyph.App.UI`）：5 个标签页（应用管理、指令面板、行为、外观、关于）。应用列表支持增删改、启停（失败显示冲突原因）、上移下移、拖拽排序（`DragDrop` 按稳定 `Id` 找索引）、双击编辑、自动分配。`录制按键` 支持键盘和鼠标侧键（见下节）。底部统一“保存并应用”按钮。
+- `UI/SettingsWindow.xaml(.cs)`（命名空间 `Glyph.App.UI`）：5 个标签页（应用管理、指令面板、行为、外观、关于）。**“关于”页已按用户要求删除“方向箭头与素材说明”整段**（素材版权核查仍保留在 `docs/ASSET-SOURCES.md` 与 `THIRD-PARTY-NOTICES.md` 文档里，不放软件 About 界面；相关本地化键 `AboutAssetsTitle`/`AboutAssetsText`/`BtnOpenAssetsDoc` 已同步删除）。暂停时“指令面板”页的键盘与鼠标 Hook 状态实时显示“已暂停（钩子已卸载）”（订阅 `host.StateChanged`）。应用列表支持增删改、启停（失败显示冲突原因）、上移下移、拖拽排序（`DragDrop` 按稳定 `Id` 找索引）、双击编辑、自动分配。`录制按键` 支持键盘和鼠标侧键（见下节）。底部统一“保存并应用”按钮。
 - `UI/ApplicationEditDialog.xaml(.cs)`（命名空间 `ArrowDeck.UI`）：添加/编辑应用共用。接收 `(ApplicationRepository repo, ApplicationEntry? existing, ApplicationEntry? initialDraft = null)`。内含序列预览框（点击聚焦后按 W/A/S/D 输入方向，所有输入事件 `e.Handled=true` **绝不把字母写进控件**，只显示箭头图标）、4 个纯箭头按钮、自动分配/撤销/清空。`UpdateValidation()` 实时调用 `SequenceValidator` 决定 `OkButton.IsEnabled`；`OkButton_Click` 额外校验目标路径存在（URI 除外）、复制自定义图标到用户目录后调 `Repo.AddApplication` 或 `UpdateApplication`（冲突等失败留在对话框显示错误不关闭）。公开了 `AutoAssignSequenceInEditor()`、`RemoveLastDirectionInEditor()` 供测试调用。
 - `UI/StartMenuPickerWindow.xaml(.cs)`：搜索 + 多选（Ctrl 多选或双击）开始菜单应用。
 - `Localization/Localizer.cs` + `Strings.zhCN.json` / `Strings.enUS.json`：内嵌 JSON 字典，`Localizer` 实现 `INotifyPropertyChanged` 索引器，`App.xaml` 里注册 `<loc:Localizer x:Key="Loc" />`，XAML 用 `{Binding [Key], Source={StaticResource Loc}}` 绑定，切换语言即时全界面刷新（无需重启）。XAML 创建的 `Localizer` 实例会把 `Instance.PropertyChanged` 转发给自己的绑定。`SettingsWindow` 在语言变化时还会刷新列表状态文本与显示器名称。
-- `Diagnostics/DiagnosticBridge.cs`：**默认关闭的本地测试桥**，只有进程启动环境变量 `ARROWDECK_TEST_BRIDGE=1` 时启动命名管道服务 `\\.\pipe\ArrowDeck.TestBridge.<用户SID>`。所有命令都在白名单内（`ping`、`key`、`tick`、`saveSettings`、`addFromFile`、`addApplication`、`updateApplication`、`removeApplication`、`setEnabled`、`startRecording`、`recordMouseButton`、`openSettings`、`openEditDialog`、`captureWindow`、`shutdown`）。调用方式：`& scripts\Invoke-DiagnosticCommand.ps1 -Command '{"cmd":"ping"}'`。
+- `Diagnostics/DiagnosticBridge.cs`：**默认关闭的本地测试桥**，只有进程启动环境变量 `ARROWDECK_TEST_BRIDGE=1` 时启动命名管道服务 `\\.\pipe\ArrowDeck.TestBridge.<用户SID>`。所有命令都在白名单内（`ping`、`key`、`tick`、`saveSettings`、`setPaused`、`togglePauseFromTrayMenu`、`addFromFile`、`addApplication`、`updateApplication`、`removeApplication`、`setEnabled`、`startRecording`、`recordMouseButton`、`openSettings`、`openEditDialog`、`captureWindow`、`shutdown`）。其中 `togglePauseFromTrayMenu` 会走真实托盘菜单项回调链路测试暂停/恢复。调用方式：`& scripts\Invoke-DiagnosticCommand.ps1 -Command '{"cmd":"ping"}'`。注意 PowerShell 里 `ConvertFrom-Json` 会把**单元素数组转回标量字符串**，断言 `buffer` 时务必先 `@($r.buffer)` 包成数组再取 `[0]`。
 
 ---
 
@@ -250,6 +268,7 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
 5. **严格无前缀冲突**：任意两个**启用中**的应用序列不能完全相同、也不能互为前缀（保证精确匹配立即执行、无 250ms 消歧延迟）。手动保存冲突必须拦截并显示冲突应用名；自动分配必须确定性、绝不修改已有应用序列。
 6. **禁用应用**：禁用项不显示在运行 HUD 中、不参与匹配；启用时若与启用项冲突必须拒绝并提示。启用项之间冲突在保存禁用状态时允许但警告。
 7. **Hook 安全与键盘主权**：忽略 `LLKHF_INJECTED`/`LLMHF_INJECTED`；吞 DOWN 才吞配对 UP；Hook 回调内不做磁盘 IO、不启动进程、不更新 UI 控件；进程退出/异常/会话结束必须能 `UnhookWindowsHookEx`；Hook 异常时 fail-open 绝不卡死用户键盘。
+   - **暂停不变量**：托盘“暂停”期间 `WH_KEYBOARD_LL` 与 `WH_MOUSE_LL` 必须**完全卸载**（`IsHookRunning=false`、`IsMouseHookRunning=false`），任何按键/侧键 DOWN 与 UP 一律放行（`Suppress=false`），HUD 隐藏，暂停期间保存设置或改入口键不得重挂钩子；恢复时清空按键/修饰键跟踪后再挂回钩子；“暂停”不得写入 `config.json`。
 8. **稳定主键**：以 `ApplicationEntry.Id`（Guid）为身份主键，重命名只改 `Name` 不改指令和 Id。
 9. **不碰用户 `%APPDATA%\Glyph`**：不读写 Glyph 的配置、主题、YAML、Run 注册表 `Glyph` 值。
 10. **UI 文本集中本地化**：用户可见中文/英文必须放在 `Strings.zhCN.json` 与 `Strings.enUS.json`（**两文件键集合必须完全一致**），不要在代码或 ViewModel 里硬编码中文提示。
@@ -260,7 +279,7 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
 
 ## 7. 如何测试与验证（含不依赖 CUA 的自测法）
 
-1. **自动化测试**：`dotnet test Glyph.sln -c Debug`（126 个测试）。WinTests 中涉及 WPF 窗口/图像的测试请通过 `StaRunner.Run(...)` 在 STA 线程跑（已在 `ShellIconAndMonitorTests.cs` 实现），运行前若 `Application.Current` 为空需像 `ApplicationEditDialogValidationTests` 里那样初始化带 WPF-UI `ThemesDictionary`/`ControlsDictionary` 和 `Loc` 资源的 `WpfApplication`。注意这些测试类用 `[Collection]` 或注意并行创建 `Application.Current` 的冲突（目前只一处创建所以安全；若以后加多个创建 `Application.Current` 的测试类，请用同一个 xunit Collection 串行运行，防止并行争抢 `Application.Current`）。
+1. **自动化测试**：`dotnet test Glyph.sln -c Debug`（132 个测试；本机运行时设置见 2.5 节）。WinTests 中涉及 WPF 窗口/图像的测试请通过 `StaRunner.Run(...)` 在 STA 线程跑（已在 `ShellIconAndMonitorTests.cs` 实现），运行前若 `Application.Current` 为空需像 `ApplicationEditDialogValidationTests` 里那样初始化带 WPF-UI `ThemesDictionary`/`ControlsDictionary` 和 `Loc` 资源的 `WpfApplication`。注意这些测试类用 `[Collection]` 或注意并行创建 `Application.Current` 的冲突（目前只一处创建所以安全；若以后加多个创建 `Application.Current` 的测试类，请用同一个 xunit Collection 串行运行，防止并行争抢 `Application.Current`）。
 2. **真实进程测试（推荐，不用 CUA）**：设好 `$env:ARROWDECK_CONFIG_DIR`（临时目录）和 `$env:ARROWDECK_TEST_BRIDGE=1`，直接 `Start-Process` 运行 `ArrowDeck.exe`，用 `& scripts\Invoke-DiagnosticCommand.ps1 -Command $json` 驱动。
    - 测试 `key` 支持直接发 `vk: 5`（模拟鼠标 X1）或 `vk: 6`（X2），走的是与真实 `MouseHook` 相同的 `FeedHookEvent` 入口，可精确断言 `suppress` 布尔值。
    - 测试 `MouseHook` 真实挂载：改 `settings.activationKey = "MouseX1"` 调 `saveSettings`，然后 `ping` 看 `mouseHookRunning` 变为 `true`（改回 `F12` 变为 `false`）。
@@ -289,7 +308,7 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
 ### 9.1 当前明确未完成/待验证事项
 
 1. **物理键盘手工矩阵**：因模拟 `SendInput` 会被 `LLKHF_INJECTED` 过滤，物理 F12/WASD 链路最后一段（硬件按键到 OS 派发）需用户亲测（清单见 `docs/DEVELOPMENT.md` 第 7 节）。
-2. **GitHub 远端推送与 Release**：尚未配置 `origin`、尚未创建 GitHub Release；`.github/workflows/release.yml` 已改好（测试跑 `Glyph.sln`，打包带许可文件和 `ArrowDeck/` 目录结构），但只在本地静态审查过，**未在 GitHub Actions 云端真实跑过**——用户首次 push tag 后需确认 workflow 结果。
+2. **GitHub Release 与 Release 工作流云端验证**：`origin` 已配置并推送 `main`（见 1.2）；**尚未创建 GitHub Release，也未向 `origin` 推送任何 `v*` 标签**（本地 `v0.1.0`–`v0.3.0` 等均为上游 Glyph 遗留标签，切勿直接 `git push --tags`）。`.github/workflows/release.yml` 只在本地静态审查过，**未在 GitHub Actions 云端真实跑过**——首次推送自己的新 tag（如 `v0.1.0-alpha.2`）后需确认 workflow 结果。`ci-dotnet.yml` 在每次 push 到 `main` 时会自动运行。
 3. **多显示器双屏物理测试**：本机仅单屏在线，多显示器索引选择、999 越界回退已测，真实拔插双屏未测。
 4. **独占全屏游戏 / UAC 安全桌面 / 高权限前台应用**：Windows 标准低级 Hook 的固有边界，README 已如实声明；`WindowEffects` / `SetWindowPos` 里上游留有的置顶能力已在 HUD 用于普通置顶。
 

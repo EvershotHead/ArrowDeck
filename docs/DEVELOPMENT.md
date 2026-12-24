@@ -35,6 +35,10 @@ dotnet test Glyph.sln -c Debug --no-build
 
 > 上游基线注意事项（见 `docs/BASELINE.md`）：上游 `Glyph.sln` 原本没有包含 `tests/Glyph.Core.Tests`，且 `SequenceEngineTests.cs` 引用了已改名的 `EngineResult.NextAction` 导致测试编译失败。本项目已把 `.NextAction` 修正为当前的 `.Action` 并把两个测试项目都加入了 `Glyph.sln`，因此现在 `dotnet test Glyph.sln` 会真正编译并执行全部测试（上游 9 个测试保持通过）。
 
+> 当前测试规模（2026-12-25）：**132 个测试全部通过**（`Glyph.Core.Tests` **111** 个 + `ArrowDeck.WinTests` **21** 个）。
+>
+> **SDK 不在系统默认目录时的运行方式**：若 PATH 上的 `dotnet` 只有运行时没有 SDK（例如 `C:\Program Files\dotnet` 无 `sdk` 目录），而完整 SDK 位于其他目录（如本机 `D:\AIWorkspace\sts2lan-steam\tools\dotnet\dotnet.exe`），请直接调用该完整路径的 `dotnet.exe` 构建；运行 `test` 时把 `DOTNET_ROOT` 和 `DOTNET_ROOT_X64` 设为**装有 .NET 8 运行时的目录**（如 `C:\Program Files\dotnet`），否则 VSTest 会把 `DOTNET_ROOT` 指向无 .NET 8 运行时的 SDK 目录导致 `testhost.exe` 启动失败。自包含发布包不依赖本机运行时。
+
 ### 编译警告基线
 
 完整 `clean` 后重建约有 **9 个上游既有警告**（全部位于未修改的上游 `Glyph.Win32` 和 `Glyph.Actions` 源码中：`CS0219` 1 个、`CA1416` 7 个、`CS1998` 1 个）；`Glyph.App`（ArrowDeck 自身代码）为 **0 警告**。
@@ -68,8 +72,10 @@ dotnet run --project src/Glyph.App/Glyph.App.csproj -c Debug
 
 | `cmd` | 主要参数 | 用途 |
 |---|---|---|
-| `ping` | 无 | 返回键盘/鼠标 Hook 状态与错误（`hookRunning`、`hookError`、`mouseHookRunning`、`mouseHookError`）、输入状态、当前 buffer、最近效果、设置、应用列表、HUD 可见性/位置/状态/行数/`WS_EX_NOACTIVATE` 样式、当前前台窗口句柄 |
+| `ping` | 无 | 返回键盘/鼠标 Hook 状态与错误（`hookRunning`、`hookError`、`mouseHookRunning`、`mouseHookError`）、暂停状态 `paused`、托盘提示 `trayTooltip`、输入状态、当前 buffer、最近效果、设置、应用列表、HUD 可见性/位置/状态/行数/`WS_EX_NOACTIVATE` 样式、当前前台窗口句柄 |
 | `key` | `vk`, `isDown`, `injected` | 通过 `ProcessExternalKeyForTest` 送入与真实 Hook **完全相同的 `KeyboardHookAdapter`** 入口（`injected=true` 时设置 `LLKHF_INJECTED` 测试过滤）并同步在 UI 线程处理效果，返回 `suppress`、`state`、`buffer`、`effects` |
+| `setPaused` | `paused` (`true`/`false`) | 调用 `App.SetPaused(paused)` 直接设置暂停/恢复状态（卸载/恢复键盘与鼠标钩子、隐藏/还原 HUD、重置输入跟踪、更新托盘提示）并返回状态快照 |
+| `togglePauseFromTrayMenu` | 无 | 打开真实 `TrayMenuWindow` 并调用其暂停菜单项动作 `PerformPauseToggle()`（模拟用户点击右键菜单的“暂停/恢复”，走完整 `TrayIconService -> App -> ArrowDeckHost` 链路），返回状态快照 |
 | `tick` | 无 | 触发超时检查（用于超时状态测试） |
 | `saveSettings` | `settings` | 调用 `Repository.SaveSettings` 并立即应用到运行时/HUD |
 | `addFromFile` | `path`, `autoAssignSequence` | 走 `ApplicationDiscovery.InspectTarget` + `Repo.AddApplication`（与设置界面添加按钮同一核心流程） |
@@ -132,3 +138,4 @@ powershell -ExecutionPolicy Bypass -File scripts\publish.ps1 -Version 0.1.0-alph
 | 跨应用组合键 | 输入模式按 `Ctrl+W` -> 不追加方向（关闭当前标签/文档行为由前台应用决定）；Esc 仍能取消 |
 | 强杀进程 | 任务管理器结束 `ArrowDeck.exe` -> 立即在记事本测试 W/A/S/D 正常输入，无 Hook 残留 |
 | 显示器变化 | 拔掉外接显示器或修改缩放比例（100%/125%/150%）-> HUD 自动回到可见屏幕内 |
+| 托盘暂停释放鼠标侧键 | 入口设为鼠标侧键后，右键托盘点“暂停”：托盘悬停提示变为 `ArrowDeck（已暂停）`、HUD 隐藏；在浏览器或桌面按侧键恢复原生“后退/前进”（在游戏内恢复游戏内绑定功能），不再呼出 ArrowDeck；暂停时打开设置可正常修改并保存入口键（仍保持暂停），点“恢复”后新设置立即生效 |

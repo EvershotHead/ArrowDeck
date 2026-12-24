@@ -51,6 +51,7 @@ public partial class StratagemHudWindow : Window
     private int _refreshToken;
     private string _lastAppListSignature = string.Empty;
     private readonly HashSet<string> _loadedIconKeys = new(StringComparer.OrdinalIgnoreCase);
+    private bool _isPaused;
 
     public StratagemHudWindow()
     {
@@ -430,7 +431,7 @@ public partial class StratagemHudWindow : Window
 
     public void RefreshVisibility()
     {
-        if (!_settings.HudVisible)
+        if (_isPaused || !_settings.HudVisible)
         {
             HideHud();
             return;
@@ -462,6 +463,32 @@ public partial class StratagemHudWindow : Window
     private void HideHud()
     {
         if (IsVisible) Hide();
+    }
+
+    /// <summary>
+    /// Suppresses HUD display while ArrowDeck is paused from the tray (without changing saved settings).
+    /// Restores the configured HUD visibility rules when resumed.
+    /// </summary>
+    public void SetPaused(bool paused)
+    {
+        if (_isPaused == paused)
+        {
+            if (paused) RefreshVisibility();
+            return;
+        }
+
+        _isPaused = paused;
+        if (_isPaused)
+        {
+            CancelFeedbackTimers();
+            _successEntryId = null;
+            _lastControllerState = InputSessionState.Idle;
+            _controllerBuffer = Array.Empty<Direction>();
+            _vm.SetStatus(HudStatusKind.Ready);
+            SetStripArrows(Array.Empty<Direction>(), DirectionGlyphVisualState.Default);
+            ApplyRowHighlightsForCurrentState();
+        }
+        RefreshVisibility();
     }
 
     private void UpdateMaxBodyHeight()
