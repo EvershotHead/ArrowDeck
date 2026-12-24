@@ -80,7 +80,7 @@
 
 ### 使用自包含发布包（推荐，无需安装 .NET）
 
-1. 在 GitHub **Releases** 页面下载对应架构的压缩包：
+1. 在 GitHub [**Releases 页面**](https://github.com/EvershotHead/ArrowDeck/releases)下载对应架构的压缩包（当前预发布版：[v0.1.0-alpha.1](https://github.com/EvershotHead/ArrowDeck/releases/tag/v0.1.0-alpha.1)）：
    - `ArrowDeck-win-x64-v*.zip`（大多数 64 位 Intel/AMD 电脑选择这个）
    - `ArrowDeck-win-arm64-v*.zip`（Windows ARM64 设备）
 2. 解压出 `ArrowDeck` 文件夹到任意位置（例如 `D:\Apps\ArrowDeck`）。

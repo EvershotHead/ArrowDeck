@@ -83,7 +83,7 @@
 
 ### Self-Contained Release Package (Recommended — No .NET Install Required)
 
-1. Download the archive matching your CPU architecture from **GitHub Releases**:
+1. Download the archive matching your CPU architecture from [**GitHub Releases**](https://github.com/EvershotHead/ArrowDeck/releases) (current preview: [v0.1.0-alpha.1](https://github.com/EvershotHead/ArrowDeck/releases/tag/v0.1.0-alpha.1)):
    - `ArrowDeck-win-x64-v*.zip` — for most Intel/AMD 64-bit PCs.
    - `ArrowDeck-win-arm64-v*.zip` — for Windows ARM64 devices.
 2. Extract the `ArrowDeck` folder anywhere (e.g., `D:\Apps\ArrowDeck`).

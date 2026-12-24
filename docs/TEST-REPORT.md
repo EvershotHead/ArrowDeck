@@ -110,6 +110,18 @@ dotnet test Glyph.sln -c Release --no-build
   - SHA256：`9a234b0babdca79709b227d87869419dab133e0719a23b55ba0b3d0b4815c66b`。
 - 两个 zip 均经脚本与人工复查：不含 `assets/local-only/`、不含任何 `.svg`（故绝无 Helldivers Wiki 箭头）、不含 `YamlDotNet.dll` 与 `Glyph.Actions.dll`、包含上游 MIT `LICENSE` 和第三方 BSD-3-Clause/MIT 完整声明 `THIRD-PARTY-NOTICES.md`。
 
+### 3.1 GitHub Actions 云端 Release 与公开下载实测（2026-12-25）
+
+- 用户将 `EvershotHead/ArrowDeck` 仓库可见性改为 **public** 后，在提交 `2cb8507` 上创建带注释标签 **`v0.1.0-alpha.1`**（远端解引用 `refs/tags/v0.1.0-alpha.1^{}` 已核对为该提交）并单独推送该标签（未推送任何上游遗留 tag）。
+- `release.yml` 工作流 Run **`51638954092`** 云端运行 **全部成功（conclusion=success，约 3 分钟）**：`build-test`（Release 构建 + 全部 132 测试）、`publish (win-x64)`、`publish (win-arm64)`、`release` 四个 job 全部 `success`。
+- 生成的 GitHub Release：<https://github.com/EvershotHead/ArrowDeck/releases/tag/v0.1.0-alpha.1>（`draft=false`、`prerelease=true`），包含 3 个已上传完成的附件：
+  - `ArrowDeck-win-x64-v0.1.0-alpha.1.zip`（71,061,600 字节）— 云端 SHA256：`f7ccb56b1b9eebcac75d4496d4c2f4e9c984501d950084ab266f9eff47b58319`
+  - `ArrowDeck-win-arm64-v0.1.0-alpha.1.zip`（66,440,028 字节）— 云端 SHA256：`86e58fc069e695ca0d0fbc9892641b05dd7de900f1293ec91d3c14517c8aaae6`
+  - `SHA256SUMS.txt`（210 字节，合并上述两条哈希）
+  - （注：云端 zip 的 SHA256 与上方本地 `publish.ps1` 打出的 zip 不同属正常现象——两者 zip 内文件时间戳与压缩细节不同；各自与同来源的 `SHA256SUMS.txt` 严格一致。）
+- **无令牌公开下载验证（模拟普通访客）**：不带 `Authorization` 头直接从 `browser_download_url` 下载 `win-x64` zip 和 `SHA256SUMS.txt` 成功；实测下载文件 SHA256 与清单完全一致；zip 内恰好 4 个合规文件，`ArrowDeck/README.txt` 包含新“暂停/恢复”和 Helldivers 2 冲突说明；`win-arm64` zip 已由工作流上传并通过 API 确认 `state=uploaded`（未下载到 ARM64 设备运行）。
+- **云端产物 exe 启动核查说明**：本机当时已有**用户本人启动的正式实例**（`artifacts\win-x64-unpacked\ArrowDeck\ArrowDeck.exe`，01:54 启动）持有全局单实例 `Mutex`，因此直接启动解压出的云端 `ArrowDeck.exe` 时，它按设计进入单实例分支（向已有实例发“打开设置”信号后自行调用 `Shutdown()` 干净退出，日志记录 `ArrowDeck exiting`，无 Application Error 事件、无 Defender 拦截记录）——验证了云端自包含包的解包、运行时启动与单实例退出路径正常；为避免干扰用户正在运行的程序，**未终止用户进程**做强行抢占测试（同提交代码已在云端 Release 构建前通过全部 132 个 Release 测试，且本地同参数打包的自包含 exe 已完整通过诊断桥暂停/恢复 E2E）。发布后已将自动生成的 Release 正文替换为含下载指引、功能说明、SHA-256 与免责/许可说明的正式说明文档。
+
 ## 4. 杀毒软件误报事件记录（已定位并由用户解决）
 
 - 2026-12-23 凌晨测试时，本机 **Avast Antivirus** 的启发式检测（`IDP.Generic`，非传统病毒库命中）曾把 SDK 编译生成的未签名原生启动器 `ArrowDeck.exe`（148,992 字节）移入隔离区（在 `Avast\chest\index.xml` 中核实到唯一对应 `ArrowDeck.exe` 的条目：`Virus=IDP.Generic`、`Restore=yes`），并一度对被隔离路径加写锁导致默认 `bin` 路径下重建该 `.exe` 报 `Access denied`。

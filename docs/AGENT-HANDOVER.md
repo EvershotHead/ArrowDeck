@@ -30,7 +30,7 @@
 
 - `upstream` fetch：`https://github.com/HasNate618/Glyph.git`
 - `upstream` push：**`DISABLED`**（用 `git remote set-url --push upstream DISABLED` 设置的，**千万不要改成真实地址**，严禁直接向原作者仓库推送！）
-- `origin`：**已配置为 `https://github.com/EvershotHead/ArrowDeck.git`**（2026-12-25 通过 GitHub REST API 在用户 `EvershotHead` 名下创建，**private 私有仓库**，默认分支 `main`，空仓库非 fork 关联；`main` 已通过该远端推送）。如用户想改为 public，可在 GitHub Settings → Danger Zone → Change visibility 修改，或调用 `PATCH /repos/EvershotHead/ArrowDeck` 设置 `{"private": false}`（`repo` scope 令牌支持）。
+- `origin`：**已配置为 `https://github.com/EvershotHead/ArrowDeck.git`**（2026-12-25 通过 GitHub REST API 在用户 `EvershotHead` 名下创建，默认分支 `main`，非 fork 关联；初始创建时为 private，**随后用户本人已将其改为 public 公开仓库**）。`main` 已推送并跟踪 `origin/main`。
   - **注意**：`.gitignore` 和 `.gitattributes` 已在上游存在；`artifacts/`、`publish/`、`bin/`、`obj/`、`assets/local-only/` 均被 gitignore，不会误提交 zip 包或私有素材（如果用户想发布 Release zip，建议通过 GitHub Releases 上传 `artifacts/*.zip`，不要把 zip 本身提交进 Git 仓库，或者问用户偏好）。
 
 ### 1.3 本机网络注意（仅本机直连 GitHub 需要）
@@ -308,7 +308,7 @@ ApplicationRepository (config.json 原子写入) --Changed--> App / SettingsWind
 ### 9.1 当前明确未完成/待验证事项
 
 1. **物理键盘手工矩阵**：因模拟 `SendInput` 会被 `LLKHF_INJECTED` 过滤，物理 F12/WASD 链路最后一段（硬件按键到 OS 派发）需用户亲测（清单见 `docs/DEVELOPMENT.md` 第 7 节）。
-2. **GitHub Release 与 Release 工作流云端验证**：`origin` 已配置并推送 `main`（见 1.2）；**尚未创建 GitHub Release，也未向 `origin` 推送任何 `v*` 标签**（本地 `v0.1.0`–`v0.3.0` 等均为上游 Glyph 遗留标签，切勿直接 `git push --tags`）。`.github/workflows/release.yml` 只在本地静态审查过，**未在 GitHub Actions 云端真实跑过**——首次推送自己的新 tag（如 `v0.1.0-alpha.2`）后需确认 workflow 结果。`ci-dotnet.yml` 在每次 push 到 `main` 时会自动运行。
+2. **后续 GitHub Release 发布方式**：`v0.1.0-alpha.1` 标签与首个 GitHub Release（prerelease）已于 2026-12-25 发布成功，`release.yml` 四个阶段（`build-test` → `publish (win-x64)` / `publish (win-arm64)` → `release`）已在云端完整跑通（Run `51638954092`），Release 页：<https://github.com/EvershotHead/ArrowDeck/releases/tag/v0.1.0-alpha.1>。后续发新版只需在目标提交上打新 tag（如 `v0.1.0-alpha.2`）并单独 `git push origin refs/tags/<tag>`（**切勿直接 `git push --tags`**，本地 `v0.1.0`–`v0.3.0` 等均为上游 Glyph 遗留标签）。`ci-dotnet.yml` 在每次 push 到 `main` 时会自动运行，首次云端运行 `51636115480` 已通过。
 3. **多显示器双屏物理测试**：本机仅单屏在线，多显示器索引选择、999 越界回退已测，真实拔插双屏未测。
 4. **独占全屏游戏 / UAC 安全桌面 / 高权限前台应用**：Windows 标准低级 Hook 的固有边界，README 已如实声明；`WindowEffects` / `SetWindowPos` 里上游留有的置顶能力已在 HUD 用于普通置顶。
 
